@@ -7,7 +7,7 @@
 <style>
   :root{
     --bg:#0a0e1a;--panel2:#0d1322;--line:#1e2a42;--text:#e6edf7;--dim:#7f8db0;
-    --cyan:#22d3ee;--info:#22d3ee;--low:#eab308;--medium:#f59e0b;--high:#ef4444;--critical:#dc2626;--green:#22c55e;
+    --cyan:#22d3ee;--info:#22d3ee;--low:#eab308;--medium:#f59e0b;--high:#ef4444;--critical:#dc2626;--green:#22c55e;--violet:#a78bfa;
   }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -25,10 +25,16 @@
   @keyframes pop{0%{transform:scale(0);opacity:0}70%{transform:scale(1.18)}100%{transform:scale(1);opacity:1}}
   @keyframes slidein{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
   select{background:#0d1322;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12px}
-  .wrap{flex:1;display:grid;grid-template-columns:1fr 390px;min-height:0}
+  .wrap{flex:1;display:grid;grid-template-columns:1fr 420px;min-height:0}
   .stage{position:relative;min-height:0}
   svg{width:100%;height:100%;display:block}
   .pop{animation:pop .45s cubic-bezier(.2,1.4,.5,1) both;transform-box:fill-box;transform-origin:center}
+  /* reasoning ticker */
+  #thought{position:absolute;left:18px;right:18px;top:14px;min-height:22px;font-size:14px;line-height:1.5;
+    color:var(--text);background:rgba(13,19,34,.72);border:1px solid var(--line);border-left:3px solid var(--violet);
+    border-radius:10px;padding:9px 14px;backdrop-filter:blur(3px);display:none}
+  #thought .who{font-weight:700}
+  #thought .cursor{color:var(--violet);animation:blink .8s steps(1) infinite}
   .side{border-left:1px solid var(--line);background:var(--panel2);display:flex;flex-direction:column;min-height:0}
   .side h2{font-size:11px;text-transform:uppercase;letter-spacing:1.5px;color:var(--dim);margin:0;padding:12px 16px 8px}
   .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:4px 16px 10px}
@@ -37,13 +43,19 @@
   .stat .l{font-size:9.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px;margin-top:4px}
   .stat.v .n{color:var(--high)} .stat.s .n{color:var(--critical)}
   .feed{flex:1;overflow:auto;padding:4px 10px 16px}
-  .ev{display:flex;gap:9px;padding:7px 8px;border-radius:9px;align-items:flex-start;animation:slidein .35s ease both}
+  .ev{display:flex;gap:9px;padding:7px 8px;border-radius:9px;align-items:flex-start;animation:slidein .3s ease both}
   .ev:hover{background:#0d1322}
-  .ev .ic{width:9px;height:9px;border-radius:50%;margin-top:5px;flex:0 0 auto}
+  .ev .ic{width:9px;height:9px;border-radius:50%;margin-top:5px;flex:0 0 auto;background:var(--dim)}
+  .ev.running .ic{background:var(--medium);box-shadow:0 0 8px var(--medium);animation:blink 1s infinite}
+  .ev.success .ic{background:var(--green)} .ev.failed .ic{background:var(--high)}
+  .ev.finding .ic{background:var(--high);box-shadow:0 0 8px var(--high)}
+  .ev.think .ic{background:var(--violet);box-shadow:0 0 8px var(--violet)}
   .ev .b{min-width:0;flex:1}
-  .ev .t{font-size:12.5px;font-weight:600;line-height:1.3}
-  .ev .t .tool{color:var(--cyan);font-family:ui-monospace,Menlo,monospace}
-  .ev .sub{font-size:11px;color:var(--dim);margin-top:2px}
+  .ev .t{font-size:12.5px;font-weight:600;line-height:1.35}
+  .ev .cmd{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#9fb0cf;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .ev .sub{font-size:11px;margin-top:3px}
+  .ev .say{font-size:12px;color:#cdd6ea;font-style:italic}
+  .badge{font-size:9px;border-radius:5px;padding:1px 6px;font-weight:700;vertical-align:middle}
   .tag{font-size:9px;border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:middle;font-weight:700}
   footer{padding:7px 20px;font-size:11px;color:var(--dim);border-top:1px solid var(--line);background:var(--panel2);display:flex;gap:16px;align-items:center}
   .legend span{margin-right:12px}
@@ -61,9 +73,9 @@
 
 <div class="wrap">
   <div class="stage">
+    <div id="thought"></div>
     <svg id="svg" viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid meet">
       <defs>
-        <radialGradient id="gAtt" cx="50%" cy="40%" r="70%"><stop offset="0%" stop-color="#1b3a4b"/><stop offset="100%" stop-color="#0c1726"/></radialGradient>
         <radialGradient id="gTgt" cx="50%" cy="40%" r="70%"><stop offset="0%" stop-color="#15233c"/><stop offset="100%" stop-color="#0c1726"/></radialGradient>
         <filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
       </defs>
@@ -75,38 +87,45 @@
     <h2>Session</h2>
     <div class="stats">
       <div class="stat"><div class="n" id="s-steps">0</div><div class="l">Steps</div></div>
-      <div class="stat"><div class="n" id="s-ep">0</div><div class="l">Endpoints</div></div>
+      <div class="stat"><div class="n" id="s-agents">0</div><div class="l">Agents</div></div>
       <div class="stat v"><div class="n" id="s-vuln">0</div><div class="l">Vulns</div></div>
       <div class="stat s"><div class="n" id="s-sec">0</div><div class="l">Secrets</div></div>
     </div>
-    <h2>Interpreted intel <span style="color:var(--dim);font-weight:400;text-transform:none;letter-spacing:0">— every output, read live</span></h2>
+    <h2>Activity <span style="color:var(--dim);font-weight:400;text-transform:none;letter-spacing:0">— reasoning, commands &amp; findings, live</span></h2>
     <div class="feed" id="feed"></div>
   </aside>
 </div>
 
 <footer>
   <span class="legend">
-    <span><i class="sw" style="background:var(--critical)"></i>critical</span>
-    <span><i class="sw" style="background:var(--high)"></i>high</span>
-    <span><i class="sw" style="background:var(--medium)"></i>medium</span>
-    <span><i class="sw" style="background:var(--info)"></i>info</span>
+    <span><i class="sw" style="background:var(--violet)"></i>reasoning</span>
+    <span><i class="sw" style="background:var(--medium)"></i>running</span>
+    <span><i class="sw" style="background:var(--high)"></i>finding</span>
   </span>
   <span class="grow"></span>
-  <span id="conn">●</span>
-  <span style="color:#a78bfa">⟳ click an endpoint to steer the agent</span>
-  <span>· observed → interpreted → streamed (SSE)</span>
+  <span style="color:var(--violet)">⟳ click an endpoint to steer the agent</span>
 </footer>
 
 <script>
 const SVGNS="http://www.w3.org/2000/svg",el=id=>document.getElementById(id);
 const SEVCOL={critical:"#dc2626",high:"#ef4444",medium:"#f59e0b",low:"#eab308",info:"#22d3ee"};
 const SEVRANK={info:0,low:1,medium:2,high:3,critical:4};
+const AGENT_PALETTE=["#22d3ee","#a78bfa","#34d399","#f59e0b","#f472b6","#60a5fa","#f87171"];
 function mk(t,a){const n=document.createElementNS(SVGNS,t);for(const k in a)n.setAttribute(k,a[k]);return n;}
 function esc(x){return (x||"").replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
 
-let runId=null,es=null;
-let state=reset();
-function reset(){return {meta:{},steps:new Map(),ports:new Map(),paths:new Map(),vulns:new Map(),secrets:new Map(),tech:new Map(),scanning:false};}
+let runId=null,es=null,state=reset();
+function reset(){return {meta:{},steps:new Map(),ports:new Map(),paths:new Map(),vulns:new Map(),secrets:new Map(),
+  agents:new Map(),thoughtSeen:new Set(),scanning:false};}
+
+const _agentColors={};
+function agentColor(name){
+  name=name||"agent";
+  if(!(name in _agentColors)) _agentColors[name]=AGENT_PALETTE[Object.keys(_agentColors).length%AGENT_PALETTE.length];
+  return _agentColors[name];
+}
+function stepAgent(s){return s.agent||state.meta.source||"agent";}
+function ensureAgent(name){if(!state.agents.has(name)) state.agents.set(name,{thought:""});return state.agents.get(name);}
 
 function addSignal(sig){
   const key=sig.type+":"+sig.label;
@@ -114,18 +133,22 @@ function addSignal(sig){
   else if(sig.type==="path"){const p=sig.path||sig.label;const ex=state.paths.get(p);if(!ex||SEVRANK[sig.severity]>SEVRANK[ex.severity])state.paths.set(p,sig);}
   else if(sig.type==="vuln") state.vulns.set(key,sig);
   else if(sig.type==="secret") state.secrets.set(key,sig);
-  else if(sig.type==="tech") state.tech.set(key,sig);
 }
 
-function drawAttacker(g,x,y,label,active){
-  g.appendChild(mk("circle",{cx:x,cy:y,r:58,fill:"url(#gAtt)",stroke:"#22d3ee","stroke-width":1.5,opacity:.95}));
-  if(active) g.appendChild(mk("circle",{cx:x,cy:y,r:58,fill:"none",stroke:"#22d3ee","stroke-width":1.5,opacity:.5,filter:"url(#glow)"}));
-  const b=mk("g",{transform:`translate(${x-24},${y-28})`});
-  b.appendChild(mk("rect",{x:6,y:8,width:38,height:32,rx:8,fill:"#0b1220",stroke:"#22d3ee","stroke-width":2}));
-  b.appendChild(mk("circle",{cx:17,cy:24,r:4.5,fill:"#22d3ee"}));b.appendChild(mk("circle",{cx:33,cy:24,r:4.5,fill:"#22d3ee"}));
-  b.appendChild(mk("line",{x1:25,y1:8,x2:25,y2:0,stroke:"#22d3ee","stroke-width":2}));b.appendChild(mk("circle",{cx:25,cy:-2,r:3,fill:"#22d3ee"}));g.appendChild(b);
-  const t=mk("text",{x:x,y:y+78,"text-anchor":"middle",fill:"#e6edf7","font-size":15,"font-weight":700});t.textContent=label;g.appendChild(t);
-  const s=mk("text",{x:x,y:y+95,"text-anchor":"middle",fill:"#7f8db0","font-size":11});s.textContent="observed source";g.appendChild(s);
+// ---------- drawing ----------
+function drawAgent(g,x,y,r,name,color,active){
+  g.appendChild(mk("circle",{cx:x,cy:y,r:r,fill:"#0c1726",stroke:color,"stroke-width":1.5,opacity:.95}));
+  if(active) g.appendChild(mk("circle",{cx:x,cy:y,r:r,fill:"none",stroke:color,"stroke-width":1.5,opacity:.5,filter:"url(#glow)"}));
+  const s=r/56;
+  const b=mk("g",{transform:`translate(${x},${y}) scale(${s}) translate(${-24},${-28})`});
+  b.appendChild(mk("rect",{x:6,y:8,width:38,height:32,rx:8,fill:"#0b1220",stroke:color,"stroke-width":2}));
+  b.appendChild(mk("circle",{cx:17,cy:24,r:4.5,fill:color}));b.appendChild(mk("circle",{cx:33,cy:24,r:4.5,fill:color}));
+  b.appendChild(mk("line",{x1:25,y1:8,x2:25,y2:0,stroke:color,"stroke-width":2}));b.appendChild(mk("circle",{cx:25,cy:-2,r:3,fill:color}));
+  g.appendChild(b);
+  const t=mk("text",{x:x,y:y+r+16,"text-anchor":"middle",fill:"#e6edf7","font-size":13,"font-weight":700});t.textContent=name;g.appendChild(t);
+  const th=(state.agents.get(name)||{}).thought||"";
+  if(th){const tt=mk("text",{x:x,y:y+r+31,"text-anchor":"middle",fill:color,"font-size":9.5,"font-style":"italic"});
+    tt.textContent='"'+(th.length>30?th.slice(0,29)+"…":th)+'"';g.appendChild(tt);}
 }
 function drawTarget(g,x,y,ip,label,sev,vcount){
   const alert=vcount>0,col=alert?(SEVCOL[sev]||"#ef4444"):"#22d3ee";
@@ -133,146 +156,172 @@ function drawTarget(g,x,y,ip,label,sev,vcount){
   g.appendChild(mk("rect",{x:x-tw/2,y:y-104,width:tw,height:26,rx:6,fill:"#0d1322",stroke:col,"stroke-width":1.5}));
   const ipt=mk("text",{x:x,y:y-86,"text-anchor":"middle",fill:col,"font-size":13,"font-weight":700,"font-family":"ui-monospace,Menlo,monospace"});ipt.textContent=ip;g.appendChild(ipt);
   g.appendChild(mk("line",{x1:x,y1:y-78,x2:x,y2:y-62,stroke:col,"stroke-width":1.5}));
-  g.appendChild(mk("circle",{cx:x,cy:y,r:60,fill:"url(#gTgt)",stroke:alert?col:"#2b3a57","stroke-width":1.5,opacity:.95}));
-  if(alert) g.appendChild(mk("circle",{cx:x,cy:y,r:60,fill:"none",stroke:col,"stroke-width":2,opacity:.55,filter:"url(#glow)"}));
+  g.appendChild(mk("circle",{cx:x,cy:y,r:58,fill:"url(#gTgt)",stroke:alert?col:"#2b3a57","stroke-width":1.5,opacity:.95}));
+  if(alert) g.appendChild(mk("circle",{cx:x,cy:y,r:58,fill:"none",stroke:col,"stroke-width":2,opacity:.55,filter:"url(#glow)"}));
   const m=mk("g",{transform:`translate(${x-32},${y-28})`});
   m.appendChild(mk("rect",{x:0,y:0,width:64,height:44,rx:6,fill:"#0b1220",stroke:alert?col:"#4b5e85","stroke-width":2}));
   m.appendChild(mk("rect",{x:6,y:6,width:52,height:26,rx:2,fill:alert?"#2a0e12":"#07121f"}));
   for(let i=0;i<3;i++) m.appendChild(mk("rect",{x:10,y:10+i*7,width:32-i*8,height:2.5,rx:1,fill:alert?col:"#22d3ee",opacity:.8}));
   m.appendChild(mk("rect",{x:22,y:44,width:20,height:8,fill:"#0b1220",stroke:"#4b5e85","stroke-width":1.5}));
   m.appendChild(mk("rect",{x:12,y:54,width:40,height:4,rx:2,fill:"#4b5e85"}));g.appendChild(m);
-  const t=mk("text",{x:x,y:y+84,"text-anchor":"middle",fill:"#e6edf7","font-size":14,"font-weight":700});t.textContent=label;g.appendChild(t);
-  if(alert){
-    const a=mk("g",{});a.classList.add("pop");
+  const t=mk("text",{x:x,y:y+82,"text-anchor":"middle",fill:"#e6edf7","font-size":14,"font-weight":700});t.textContent=label;g.appendChild(t);
+  if(alert){const a=mk("g",{});a.classList.add("pop");
     a.appendChild(mk("circle",{cx:x+42,cy:y-42,r:14,fill:col,filter:"url(#glow)"}));
-    const n=mk("text",{x:x+42,y:y-37,"text-anchor":"middle",fill:"#fff","font-size":13,"font-weight":800});n.textContent=vcount;a.appendChild(n);g.appendChild(a);
-  }
+    const n=mk("text",{x:x+42,y:y-37,"text-anchor":"middle",fill:"#fff","font-size":13,"font-weight":800});n.textContent=vcount;a.appendChild(n);g.appendChild(a);}
 }
 
 function render(){
-  const ax=160,ay=300,tx=600,ty=300;
+  const tx=610,ty=300;
   const beams=el("beams"),edges=el("edges"),arts=el("arts"),nodes=el("nodes");
   [beams,edges,arts,nodes].forEach(n=>n.innerHTML="");
-  const tools=new Map();
-  for(const s of state.steps.values()){const t=s.tool||"cmd";const cur=tools.get(t)||{tool:t,state:"pending"};
-    const rank={pending:0,success:1,failed:2,running:3};let st=s.status;if((rank[st]||0)>=(rank[cur.state]||0))cur.state=st;tools.set(t,cur);}
-  const tl=[...tools.values()],n=tl.length,spread=42;
-  tl.forEach((bm,i)=>{
-    const off=(i-(n-1)/2)*spread,cx=(ax+tx)/2,cy=ay+off*1.1;
-    const d=`M ${ax+54} ${ay} Q ${cx} ${cy} ${tx-62} ${ty+off*0.14}`;
-    const active=bm.state==="running",col=active?"#f59e0b":(bm.state==="success"?"#2dd4bf":"#415074");
-    const p=mk("path",{d,fill:"none",stroke:col,"stroke-width":active?3:1.8,opacity:active?.95:.45,"stroke-linecap":"round"});
+
+  // which agents exist, and which are active (running a step)
+  const agentNames=[...state.agents.keys()];
+  if(!agentNames.length) agentNames.push(state.meta.source||"agent");
+  const activeAgents=new Set([...state.steps.values()].filter(s=>s.status==="running").map(stepAgent));
+  const n=agentNames.length, span=Math.min(440,(n-1)*132), ax=150, r=n>2?38:(n>1?46:54);
+  const ay={}; agentNames.forEach((a,i)=>{ay[a]=n>1?ty-span/2+i*(span/(n-1)):ty;});
+
+  // beams: one per (agent,tool), worst state, from that agent's node
+  const byAgentTool=new Map();
+  for(const s of state.steps.values()){
+    const a=stepAgent(s),key=a+"||"+(s.tool||"cmd");
+    const cur=byAgentTool.get(key)||{agent:a,tool:s.tool||"cmd",state:"pending"};
+    const rank={pending:0,success:1,failed:2,running:3};
+    if((rank[s.status]||0)>=(rank[cur.state]||0)) cur.state=s.status;
+    byAgentTool.set(key,cur);
+  }
+  const perAgentIdx={};
+  for(const bm of byAgentTool.values()){
+    const y0=ay[bm.agent]; const k=perAgentIdx[bm.agent]=(perAgentIdx[bm.agent]||0)+1;
+    const off=(k-1)*16-24;
+    const cx=(ax+tx)/2, cy=(y0+ty)/2+off*0.6;
+    const d=`M ${ax+r} ${y0} Q ${cx} ${cy} ${tx-60} ${ty+off*0.2}`;
+    const active=bm.state==="running",col=active?"#f59e0b":(bm.state==="success"?agentColor(bm.agent):"#415074");
+    const p=mk("path",{d,fill:"none",stroke:col,"stroke-width":active?3:1.7,opacity:active?.95:.4,"stroke-linecap":"round"});
     if(active){p.setAttribute("stroke-dasharray","9 10");p.classList.add("flow");p.setAttribute("filter","url(#glow)");}
     beams.appendChild(p);
-    if(active){const pk=mk("circle",{r:4.5,fill:"#fff"});const am=mk("animateMotion",{dur:"1s",repeatCount:"indefinite",path:d});pk.appendChild(am);beams.appendChild(pk);}
-    const lx=tx-150,ly=ty+off*0.55-1;
-    const lbl=mk("text",{x:lx,y:ly,"text-anchor":"end",fill:col==="#415074"?"#7f8db0":col,"font-size":12.5,"font-weight":700,"font-family":"ui-monospace,Menlo,monospace"});lbl.textContent=bm.tool;beams.appendChild(lbl);
-  });
+    if(active){const pk=mk("circle",{r:4.5,fill:"#fff"});pk.appendChild(mk("animateMotion",{dur:"1s",repeatCount:"indefinite",path:d}));beams.appendChild(pk);}
+    const lx=tx-130,ly=ty+off*0.5-1;
+    const lbl=mk("text",{x:lx,y:ly,"text-anchor":"end",fill:col==="#415074"?"#7f8db0":col,"font-size":11.5,"font-weight":700,"font-family":"ui-monospace,Menlo,monospace"});lbl.textContent=bm.tool;beams.appendChild(lbl);
+  }
+
+  // open-port chips
   [...state.ports.values()].forEach((p,i)=>{
     const px=tx-120,py=ty-40+i*22;const g2=mk("g",{});g2.classList.add("pop");
     g2.appendChild(mk("rect",{x:px-54,y:py-10,width:60,height:18,rx:4,fill:"#0d1322",stroke:"#2dd4bf","stroke-width":1}));
     const tt=mk("text",{x:px-24,y:py+3,"text-anchor":"middle",fill:"#2dd4bf","font-size":10,"font-family":"ui-monospace,Menlo,monospace"});tt.textContent=p.label.split(" ")[0];g2.appendChild(tt);arts.appendChild(g2);
   });
-  const paths=[...state.paths.values()].slice(0,9);
-  const ex=tx+170,span=Math.min(230,Math.max(90,(paths.length-1)*44));
+  // discovered endpoints (clickable → steer)
+  const paths=[...state.paths.values()].slice(0,9);const ex=tx+170,espan=Math.min(230,Math.max(90,(paths.length-1)*44));
   paths.forEach((p,i)=>{
-    const ey=paths.length>1?ty-span/2+i*(span/(paths.length-1)):ty;const col=SEVCOL[p.severity]||"#22d3ee";
-    edges.appendChild(mk("path",{d:`M ${tx+58} ${ty} C ${tx+120} ${ty}, ${ex-70} ${ey}, ${ex-18} ${ey}`,fill:"none",stroke:col,"stroke-width":1.4,opacity:.5}));
+    const ey=paths.length>1?ty-espan/2+i*(espan/(paths.length-1)):ty;const col=SEVCOL[p.severity]||"#22d3ee";
+    edges.appendChild(mk("path",{d:`M ${tx+56} ${ty} C ${tx+120} ${ty}, ${ex-70} ${ey}, ${ex-18} ${ey}`,fill:"none",stroke:col,"stroke-width":1.4,opacity:.5}));
     const g2=mk("g",{});g2.classList.add("pop");g2.style.cursor="pointer";
     g2.appendChild(mk("circle",{cx:ex,cy:ey,r:6,fill:col,opacity:.95}));
     if(SEVRANK[p.severity]>=3) g2.appendChild(mk("circle",{cx:ex,cy:ey,r:6,fill:"none",stroke:col,"stroke-width":1.5,opacity:.7,filter:"url(#glow)"}));
     const tt=mk("text",{x:ex+12,y:ey+4,fill:col==="#22d3ee"?"#9fb0cf":col,"font-size":11.5,"font-weight":600,"font-family":"ui-monospace,Menlo,monospace"});tt.textContent=(p.path||p.label)+(p.status?"  "+p.status:"");g2.appendChild(tt);
-    const ti=mk("title",{});ti.textContent="Click to steer the agent → focus "+(p.path||p.label);g2.appendChild(ti);
-    g2.addEventListener("click",()=>sendSteer("focus",p.path||p.label));
-    arts.appendChild(g2);
+    const ti=mk("title",{});ti.textContent="Click to steer → focus "+(p.path||p.label);g2.appendChild(ti);
+    g2.addEventListener("click",()=>sendSteer("focus",p.path||p.label));arts.appendChild(g2);
   });
-  if(paths.length){const h=mk("text",{x:ex,y:ty-span/2-22,"text-anchor":"middle",fill:"#7f8db0","font-size":10,"letter-spacing":"1px"});h.textContent="ATTACK SURFACE";arts.appendChild(h);}
+  if(paths.length){const h=mk("text",{x:ex,y:ty-espan/2-22,"text-anchor":"middle",fill:"#7f8db0","font-size":10,"letter-spacing":"1px"});h.textContent="ATTACK SURFACE";arts.appendChild(h);}
+  // high/critical pins
   const pins=[...state.vulns.values(),...state.secrets.values()].filter(s=>SEVRANK[s.severity]>=3).sort((a,b)=>SEVRANK[b.severity]-SEVRANK[a.severity]).slice(0,4);
-  pins.forEach((v,i)=>{
-    const vx=tx-70+i*46,vy=ty+120;const col=SEVCOL[v.severity];const g2=mk("g",{});g2.classList.add("pop");
+  pins.forEach((v,i)=>{const vx=tx-70+i*46,vy=ty+118,col=SEVCOL[v.severity];const g2=mk("g",{});g2.classList.add("pop");
     g2.appendChild(mk("path",{d:`M ${vx},${vy-11} L ${vx+11},${vy+8} L ${vx-11},${vy+8} Z`,fill:col,opacity:.95,filter:"url(#glow)"}));
     const mkk=mk("text",{x:vx,y:vy+5,"text-anchor":"middle",fill:"#0a0e1a","font-size":12,"font-weight":800});mkk.textContent=v.type==="secret"?"K":"!";g2.appendChild(mkk);arts.appendChild(g2);
-    const lab=mk("text",{x:vx,y:vy+24,"text-anchor":"middle",fill:col,"font-size":9.5,"font-weight":700});lab.textContent=v.label.length>16?v.label.slice(0,15)+"…":v.label;arts.appendChild(lab);
-  });
+    const lab=mk("text",{x:vx,y:vy+24,"text-anchor":"middle",fill:col,"font-size":9.5,"font-weight":700});lab.textContent=v.label.length>16?v.label.slice(0,15)+"…":v.label;arts.appendChild(lab);});
+
+  // nodes last (on top)
+  agentNames.forEach(a=>drawAgent(nodes,ax,ay[a],r,a,agentColor(a),activeAgents.has(a)));
   const worst=[...state.vulns.values(),...state.secrets.values()].reduce((m,s)=>SEVRANK[s.severity]>SEVRANK[m]?s.severity:m,"info");
-  const src=(state.meta.source||"agent");
-  drawAttacker(nodes,ax,ay,src.charAt(0).toUpperCase()+src.slice(1),state.scanning);
   drawTarget(nodes,tx,ty,state.meta.host||"target",(state.meta.target||"").replace(/^https?:\/\//,""),worst,state.vulns.size+state.secrets.size);
 }
 
 function renderSide(){
-  el("s-steps").textContent=state.steps.size;el("s-ep").textContent=state.paths.size;
+  el("s-steps").textContent=state.steps.size;
+  el("s-agents").textContent=Math.max(1,state.agents.size);
   el("s-vuln").textContent=state.vulns.size;el("s-sec").textContent=state.secrets.size;
   const st=el("status");
   if(state.scanning){st.className="pill run";st.textContent="● RUNNING";}
   else{const nf=state.vulns.size+state.secrets.size;st.className="pill live";st.textContent=nf?("✓ "+nf+" ISSUES"):"✓ IDLE";}
 }
-function pushFeed(step){
-  const feed=el("feed");
-  const sigs=(step.signals||[]).slice().sort((a,b)=>SEVRANK[b.severity]-SEVRANK[a.severity]);
-  const rows=sigs.length?sigs:[{severity:"info",insight:`${step.tool} ran (${step.title||""}) — no notable signal`,type:"info"}];
-  rows.forEach(sig=>{
-    const d=document.createElement("div");d.className="ev";const col=SEVCOL[sig.severity]||"#7f8db0";
-    const tag=sig.type&&sig.type!=="info"?`<span class="tag" style="color:${col};border:1px solid ${col}">${sig.type.toUpperCase()}</span>`:"";
-    d.innerHTML=`<div class="ic" style="background:${col};box-shadow:0 0 7px ${col}"></div><div class="b">
-      <div class="t"><span class="tool">${esc(step.tool||"cmd")}</span> ${tag}</div>
-      <div class="sub">${esc(sig.insight||sig.label||"")}</div></div>`;
-    feed.insertBefore(d,feed.firstChild);
-  });
-  while(feed.childNodes.length>120) feed.removeChild(feed.lastChild);
-}
-function toast(msg){
-  const feed=el("feed");const d=document.createElement("div");d.className="ev";
-  d.innerHTML=`<div class="ic" style="background:#a78bfa;box-shadow:0 0 7px #a78bfa"></div><div class="b">
-    <div class="t" style="color:#c4b5fd">⟳ steer</div><div class="sub">${esc(msg)}</div></div>`;
-  feed.insertBefore(d,feed.firstChild);
-}
-async function sendSteer(action,target){
-  if(!runId) return;
-  try{
-    await fetch("/api/sessions/"+runId+"/steer",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({action,target})});
-  }catch(e){}
-}
-function onStep(step){
-  state.steps.set(step.id,step);
-  (step.signals||[]).forEach(addSignal);
-  state.scanning=[...state.steps.values()].some(s=>s.status==="running");
-  if(step.status!=="running") pushFeed(step);
-  render();renderSide();
+
+// ---------- reasoning ticker (words popping live) ----------
+let twTimer=null;
+function showThought(agent,text){
+  const box=el("thought"),col=agentColor(agent);box.style.display="block";
+  box.innerHTML=`<span class="who" style="color:${col}">💭 ${esc(agent)}</span> <span id="tw"></span><span class="cursor">▌</span>`;
+  const tw=box.querySelector("#tw"),words=(text||"").split(/\s+/);let i=0;
+  clearInterval(twTimer);
+  twTimer=setInterval(()=>{if(i>=words.length){clearInterval(twTimer);return;}tw.textContent+=(i?" ":"")+words[i++];},65);
 }
 
+// ---------- feed ----------
+const feedEls=new Map();
+function dotClass(step){let st=step.status;if(step.severity&&SEVRANK[step.severity]>=3&&st==="success")return "finding";return st;}
+function stepRow(step){
+  const a=stepAgent(step),col=agentColor(a);
+  const sigs=(step.signals||[]).slice().sort((x,y)=>SEVRANK[y.severity]-SEVRANK[x.severity]);
+  const badge=`<span class="badge" style="color:${col};border:1px solid ${col}">${esc(a)}</span>`;
+  const subs=sigs.length?sigs.map(s=>{const c=SEVCOL[s.severity]||"#7f8db0";
+      const tag=s.type&&s.type!=="info"?`<span class="tag" style="color:${c};border:1px solid ${c}">${s.type.toUpperCase()}</span>`:"";
+      return `<div class="sub" style="color:${c}">${esc(s.insight||s.label)} ${tag}</div>`;}).join("")
+    :(step.status==="running"?'<div class="sub" style="color:var(--medium)">running…</div>':'<div class="sub" style="color:var(--dim)">no notable signal</div>');
+  return `<div class="ic"></div><div class="b"><div class="t">${badge} <span style="color:${col}">${esc(step.tool||"cmd")}</span></div>
+    <div class="cmd">$ ${esc(step.command||"")}</div>${subs}</div>`;
+}
+function onStep(step){
+  state.steps.set(step.id,step);ensureAgent(stepAgent(step));
+  (step.signals||[]).forEach(addSignal);
+  state.scanning=[...state.steps.values()].some(s=>s.status==="running");
+  let e=feedEls.get(step.id);
+  if(!e){e=document.createElement("div");feedEls.set(step.id,e);el("feed").insertBefore(e,el("feed").firstChild);}
+  e.className="ev "+dotClass(step);e.innerHTML=stepRow(step);
+  render();renderSide();
+}
+function onThought(t){
+  if(t.id&&state.thoughtSeen.has(t.id))return; if(t.id)state.thoughtSeen.add(t.id);
+  const a=t.agent||state.meta.source||"agent";ensureAgent(a).thought=t.text;
+  showThought(a,t.text);
+  const col=agentColor(a),d=document.createElement("div");d.className="ev think";
+  d.innerHTML=`<div class="ic"></div><div class="b"><div class="t"><span class="badge" style="color:${col};border:1px solid ${col}">${esc(a)}</span> thinking</div>
+    <div class="say">“${esc(t.text)}”</div></div>`;
+  el("feed").insertBefore(d,el("feed").firstChild);
+  render();renderSide();
+}
+function toast(msg){const d=document.createElement("div");d.className="ev think";
+  d.innerHTML=`<div class="ic"></div><div class="b"><div class="t" style="color:#c4b5fd">⟳ steer</div><div class="sub">${esc(msg)}</div></div>`;
+  el("feed").insertBefore(d,el("feed").firstChild);}
+async function sendSteer(action,target){if(!runId)return;try{await fetch("/api/sessions/"+runId+"/steer",
+  {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,target})});}catch(e){}}
+
+// ---------- data load ----------
 async function loadStatic(id){
   const d=await (await fetch("/api/sessions/"+id)).json();
   state.meta={target:d.target,host:d.host,source:d.source};el("target").textContent="⌖ "+(d.target||"");
-  (d.steps||[]).forEach(s=>{state.steps.set(s.id,s);(s.signals||[]).forEach(addSignal);});
-  state.scanning=false;(d.steps||[]).forEach(s=>{if(s.status!=="running")pushFeed(s);});render();renderSide();el("conn").style.color="#22c55e";
+  (d.steps||[]).forEach(onStep);(d.thoughts||[]).forEach(onThought);
+  state.scanning=false;render();renderSide();el("conn")&&(0);
 }
 function connect(id){
-  if(es) es.close();
-  runId=id;state=reset();el("feed").innerHTML="";render();renderSide();
+  if(es)es.close();
+  runId=id;state=reset();feedEls.clear();el("feed").innerHTML="";el("thought").style.display="none";render();renderSide();
   if(new URLSearchParams(location.search).has("static")){loadStatic(id);return;}
   es=new EventSource("/api/sessions/"+id+"/stream");
-  es.addEventListener("meta",e=>{state.meta=JSON.parse(e.data);el("target").textContent="⌖ "+(state.meta.target||"");render();});
+  es.addEventListener("meta",e=>{const m=JSON.parse(e.data);state.meta=m;el("target").textContent="⌖ "+(m.target||"");render();});
   es.addEventListener("step",e=>onStep(JSON.parse(e.data)));
+  es.addEventListener("thought",e=>onThought(JSON.parse(e.data)));
   es.addEventListener("steer",e=>{const i=JSON.parse(e.data);toast(`${i.action} → ${i.target||i.note||""} (sent to agent)`);});
-  es.onopen=()=>{el("conn").style.color="#22c55e";};
-  es.onerror=()=>{el("conn").style.color="#ef4444";};
 }
 
 let pinned=new URLSearchParams(location.search).has("session");
 async function loadRuns(){
   try{
-    const d=await (await fetch("/api/sessions")).json();
-    const runs=d.sessions||[],sel=el("runsel");
-    if(sel.options.length!==runs.length)
-      sel.innerHTML=runs.map(r=>`<option value="${r.id}">${(r.target||r.id)} · ${r.id.slice(0,6)}</option>`).join("");
-    const qs=new URLSearchParams(location.search).get("session");
-    const newest=runs[0]&&runs[0].id;
-    const want=pinned?(qs||runId):newest;
-    if(want&&want!==runId){sel.value=want;connect(want);}
-    else if(want) sel.value=want;
-    if(!runs.length) el("status").textContent="no sessions yet";
+    const d=await (await fetch("/api/sessions")).json();const runs=d.sessions||[],sel=el("runsel");
+    if(sel.options.length!==runs.length) sel.innerHTML=runs.map(r=>`<option value="${r.id}">${(r.target||r.id)} · ${r.id.slice(0,6)}</option>`).join("");
+    const qs=new URLSearchParams(location.search).get("session"),newest=runs[0]&&runs[0].id,want=pinned?(qs||runId):newest;
+    if(want&&want!==runId){sel.value=want;connect(want);}else if(want)sel.value=want;
+    if(!runs.length)el("status").textContent="no sessions yet";
   }catch(e){el("status").textContent="server offline";}
 }
 el("runsel").addEventListener("change",e=>{pinned=true;connect(e.target.value);});

@@ -121,12 +121,18 @@ class Handler(BaseHTTPRequestHandler):
         if route == "observe":
             b = self._body()
             if (b.get("status") or "").lower() == "running":
-                step = self.store.start_step(sid, b.get("tool", ""), b.get("command", ""), b.get("title", ""))
+                step = self.store.start_step(sid, b.get("tool", ""), b.get("command", ""),
+                                             b.get("title", ""), agent=b.get("agent", ""))
             else:
                 step = self.store.complete_step(sid, b.get("output", ""), b.get("returncode", 0),
                                                 step_id=b.get("step_id", ""), tool=b.get("tool", ""),
-                                                command=b.get("command", ""), title=b.get("title", ""))
+                                                command=b.get("command", ""), title=b.get("title", ""),
+                                                agent=b.get("agent", ""))
             return self._json(200, {"step": step}) if step else self._json(404, {"error": "no such session"})
+        if route == "think":                       # agent narrates its reasoning
+            b = self._body()
+            t = self.store.add_thought(sid, b.get("text", ""), b.get("agent", ""))
+            return self._json(200, {"thought": t}) if t else self._json(404, {"error": "no such session"})
         if route == "steer":                       # operator -> agent instruction
             b = self._body()
             instr = self.store.add_steer(sid, b.get("action", ""), b.get("target", ""), b.get("note", ""))

@@ -34,7 +34,7 @@ class Store:
         sess = {
             "id": sid, "target": target, "host": interpreter.target_host(target),
             "source": source or "agent", "name": name or target,
-            "created_at": _now(), "steps": [], "steer": [],
+            "created_at": _now(), "steps": [], "steer": [], "thoughts": [],
         }
         with self._lock:
             self._sessions[sid] = sess
@@ -59,7 +59,8 @@ class Store:
             return self._public(s) if s else None
 
     # --- observations -----------------------------------------------------
-    def start_step(self, sid: str, tool: str, command: str, title: str = "") -> Optional[Dict[str, Any]]:
+    def start_step(self, sid: str, tool: str, command: str, title: str = "",
+                   agent: str = "") -> Optional[Dict[str, Any]]:
         """Register a step as 'running' before the tool finishes (drives the live beam)."""
         with self._lock:
             s = self._sessions.get(sid)
@@ -67,14 +68,15 @@ class Store:
                 return None
             step = {"id": "st-" + uuid.uuid4().hex[:8], "tool": (tool or "").split("/")[-1],
                     "command": command, "title": title or command[:60], "status": "running",
-                    "returncode": None, "signals": [], "severity": "info", "ts": _now()}
+                    "agent": agent or s["source"], "returncode": None, "signals": [],
+                    "severity": "info", "ts": _now()}
             s["steps"].append(step)
         self._publish(sid, "step", step)
         return step
 
     def complete_step(self, sid: str, output: str, returncode: Any = 0,
                       step_id: str = "", tool: str = "", command: str = "",
-                      title: str = "") -> Optional[Dict[str, Any]]:
+                      title: str = "", agent: str = "") -> Optional[Dict[str, Any]]:
         """Attach output to a step (creating it if no step_id), interpret, and publish."""
         with self._lock:
             s = self._sessions.get(sid)
@@ -83,7 +85,8 @@ class Store:
             step = next((x for x in s["steps"] if x["id"] == step_id), None) if step_id else None
             if step is None:
                 step = {"id": "st-" + uuid.uuid4().hex[:8], "tool": (tool or "").split("/")[-1],
-                        "command": command, "title": title or command[:60], "ts": _now()}
+                        "command": command, "title": title or command[:60],
+                        "agent": agent or s["source"], "ts": _now()}
                 s["steps"].append(step)
             sigs = interpreter.interpret(step["tool"], step["command"], output, returncode)
             step.update(status=("success" if returncode in (0, None) else "failed"),
@@ -92,6 +95,20 @@ class Store:
             snap = dict(step)
         self._publish(sid, "step", snap)
         return snap
+
+    # --- reasoning (the agent narrates what it's thinking/trying) ----------
+    def add_thought(self, sid: str, text: str, agent: str = "") -> Optional[Dict[str, Any]]:
+        """Record a line of agent reasoning and stream it to viewers (word-by-word in the UI)."""
+        with self._lock:
+            s = self._sessions.get(sid)
+            if s is None:
+                return None
+            t = {"id": "th-" + uuid.uuid4().hex[:8], "agent": agent or s["source"],
+                 "text": str(text)[:2000], "ts": _now()}
+            s["thoughts"].append(t)
+            s["thoughts"] = s["thoughts"][-300:]   # cap memory
+        self._publish(sid, "thought", t)
+        return t
 
     # --- steering (operator -> agent back-channel) ------------------------
     def add_steer(self, sid: str, action: str, target: str = "", note: str = "") -> Optional[Dict[str, Any]]:
@@ -128,6 +145,8 @@ class Store:
                             "session_id": sid}))
             for st in s["steps"]:
                 q.put(("step", dict(st)))
+            for th in s["thoughts"][-12:]:        # recent reasoning for context
+                q.put(("thought", dict(th)))
         return q
 
     def unsubscribe(self, sid: str, q: Queue) -> None:
@@ -147,4 +166,5 @@ class Store:
     @staticmethod
     def _public(s: Dict[str, Any]) -> Dict[str, Any]:
         return {"id": s["id"], "target": s["target"], "host": s["host"], "source": s["source"],
-                "name": s["name"], "created_at": s["created_at"], "steps": list(s["steps"])}
+                "name": s["name"], "created_at": s["created_at"], "steps": list(s["steps"]),
+                "thoughts": list(s["thoughts"])}

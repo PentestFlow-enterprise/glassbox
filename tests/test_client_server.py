@@ -75,6 +75,37 @@ def test_mcp_shim_run_command_executes_and_observes(base_url):
     assert mcp_sessions and mcp_sessions[0]["step_count"] >= 1
 
 
+def test_think_and_agent_attribution(base_url):
+    import json, urllib.request
+    gb = GlassBoxClient(base_url)
+    sid = gb.session("http://t.example", source="orchestrator")
+    gb.think("mapping the surface", agent="recon-agent")
+    gb.observe("nmap", "nmap -sV t", "8000/tcp open http", 0, agent="recon-agent")
+    gb.observe("curl", "curl t/x", "ok", 0)  # no agent -> defaults to session source
+
+    with urllib.request.urlopen(f"{base_url}/api/sessions/{sid}") as r:
+        s = json.load(r)
+    assert any(t["agent"] == "recon-agent" and "mapping" in t["text"] for t in s["thoughts"])
+    agents = {st["agent"] for st in s["steps"]}
+    assert "recon-agent" in agents and "orchestrator" in agents  # default fell back to source
+
+
+def test_mcp_think_tool(base_url):
+    import json, urllib.request
+
+    def rpc(obj):
+        req = urllib.request.Request(base_url + "/mcp", data=json.dumps(obj).encode(),
+                                     method="POST", headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req) as r:
+            return json.load(r)
+
+    names = [t["name"] for t in rpc({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]]
+    assert "think" in names and "run_command" in names
+    out = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+               "params": {"name": "think", "arguments": {"text": "trying error-based SQLi", "agent": "exploit"}}})
+    assert out["result"]["isError"] is False
+
+
 def test_step_context_manager_marks_running_then_interprets(base_url):
     gb = GlassBoxClient(base_url)
     gb.session("http://t.example", source="test")

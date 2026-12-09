@@ -11,11 +11,9 @@ When an AI agent (or a scan script) runs `nmap`, `gobuster`, `nikto`, `sqlmap`, 
 all you normally see is a wall of text scrolling by. GlassBox turns that opaque
 stream into something you can *watch and understand* — every output read live.
 
-![GlassBox live attack map](docs/demo.png)
+![GlassBox — multi-agent reasoning, live commands, and click-to-steer](docs/live.gif)
 
-**Click the map to steer the agent** — point at a discovered endpoint and the agent goes deeper there, no re-prompting:
-
-![Click-to-steer: clicking /admin sends the agent to explore it](docs/steer.gif)
+*Every sub-agent is its own actor; its **reasoning streams word-by-word**, the **actual commands it runs** show live, findings are interpreted as they land — and you **click an endpoint to steer it** instead of re-prompting. (Static view: [`docs/demo.png`](docs/demo.png).)*
 
 > Core is **pure Python standard library** — no pip install needed to run the
 > server. The optional demo target needs Flask.
@@ -86,9 +84,10 @@ GLASSBOX_MCP_TARGET=http://target.example python3 -m glassbox serve
 | **PentestGPT / custom** | LLM pentest agents | call the `run_command` tool, or use the [Python client](#use-glassbox-in-your-agent) |
 | **Any MCP client** | — | point it at `http://host:7000/mcp` |
 
-Then tell the agent to **use the `run_command` tool for every command** (e.g. *"run all
-commands through the glassbox run_command tool"*). Each command executes and streams to
-the map, interpreted. Set `GLASSBOX_MCP_TOKEN=<secret>` to require `Authorization: Bearer`.
+Then tell the agent to **use the `run_command` tool for every command** (and the **`think`
+tool** to narrate its reasoning, with an optional `agent` arg to tag each sub-agent). Each
+command executes and streams to the map, interpreted; each thought streams word-by-word. Set
+`GLASSBOX_MCP_TOKEN=<secret>` to require `Authorization: Bearer`.
 
 > The shim is the **one place GlassBox executes commands** — the core server only observes.
 > Use it on a local, authorized engagement driven by your own agent.
@@ -121,9 +120,17 @@ with gb.step("nmap", "nmap -sV target.example") as step:
 
 # ...or report a tool that already finished, in one call:
 gb.observe(tool="sqlmap", command="sqlmap -u …", output=result_text, returncode=0)
+
+# narrate reasoning — it streams onto the map word-by-word:
+gb.think("The 403 on /admin smells like a header check — trying X-Forwarded-For.")
+
+# multi-agent? tag each actor; every sub-agent gets its own node, colour and beams:
+gb.think("mapping the surface", agent="recon-agent")
+gb.observe("nmap", "nmap -sV t", out, 0, agent="recon-agent")
 ```
 
-A runnable template is in [`examples/integrate_agent.py`](examples/integrate_agent.py).
+Runnable templates: [`examples/integrate_agent.py`](examples/integrate_agent.py) (single agent) and
+[`examples/multi_agent.py`](examples/multi_agent.py) (orchestrator + recon/exploit sub-agents, with reasoning).
 
 ### Any language (raw HTTP)
 
@@ -200,8 +207,9 @@ glassbox run --session "$SID" -- nmap -sV target.example
 | `POST` | `/api/sessions` | `{target, source?, name?}` → session |
 | `GET`  | `/api/sessions` | list of sessions |
 | `GET`  | `/api/sessions/{id}` | session with interpreted steps |
-| `POST` | `/api/sessions/{id}/observe` | `{tool, command, output?, returncode?, status?, step_id?}` |
-| `GET`  | `/api/sessions/{id}/stream` | `text/event-stream` (`meta`, `step`, `steer`) |
+| `POST` | `/api/sessions/{id}/observe` | `{tool, command, output?, returncode?, status?, step_id?, agent?}` |
+| `POST` | `/api/sessions/{id}/think` | `{text, agent?}` — reasoning, streamed word-by-word |
+| `GET`  | `/api/sessions/{id}/stream` | `text/event-stream` (`meta`, `step`, `thought`, `steer`) |
 | `POST` | `/api/sessions/{id}/steer` | `{action, target?, note?}` — operator → agent instruction |
 | `GET`  | `/api/sessions/{id}/steer` | agent polls; returns & clears pending instructions |
 | `GET` / `POST` | `/mcp` | optional MCP shim (JSON-RPC 2.0) exposing the `run_command` tool |

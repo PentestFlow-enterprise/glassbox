@@ -44,25 +44,32 @@ class GlassBoxClient:
         self.session_id = s["id"]
         return self.session_id
 
-    def start(self, tool: str, command: str, title: str = "", session_id: str = "") -> str:
+    def think(self, text: str, agent: str = "", session_id: str = "") -> Dict[str, Any]:
+        """Narrate a line of reasoning — it streams onto the map word-by-word.
+        Pass `agent` to attribute it to a specific sub-agent."""
+        sid = session_id or self.session_id
+        return self._post(f"/api/sessions/{sid}/think", {"text": text, "agent": agent})
+
+    def start(self, tool: str, command: str, title: str = "", agent: str = "", session_id: str = "") -> str:
         """Mark a tool as running (lights up the beam). Returns a step id."""
         sid = session_id or self.session_id
         r = self._post(f"/api/sessions/{sid}/observe",
-                       {"tool": tool, "command": command, "title": title, "status": "running"})
+                       {"tool": tool, "command": command, "title": title, "agent": agent, "status": "running"})
         return (r.get("step") or {}).get("id", "")
 
-    def finish(self, output: str, returncode: Any = 0, step_id: str = "",
-               tool: str = "", command: str = "", title: str = "", session_id: str = "") -> Dict[str, Any]:
+    def finish(self, output: str, returncode: Any = 0, step_id: str = "", tool: str = "",
+               command: str = "", title: str = "", agent: str = "", session_id: str = "") -> Dict[str, Any]:
         """Attach output to a step (creating one if no step_id) and interpret it."""
         sid = session_id or self.session_id
         return self._post(f"/api/sessions/{sid}/observe",
-                          {"step_id": step_id, "tool": tool, "command": command,
-                           "title": title, "output": output, "returncode": returncode})
+                          {"step_id": step_id, "tool": tool, "command": command, "title": title,
+                           "agent": agent, "output": output, "returncode": returncode})
 
     def observe(self, tool: str, command: str, output: str, returncode: Any = 0,
-                title: str = "", session_id: str = "") -> Dict[str, Any]:
+                title: str = "", agent: str = "", session_id: str = "") -> Dict[str, Any]:
         """One-shot: report a tool that has already finished."""
-        return self.finish(output, returncode, tool=tool, command=command, title=title, session_id=session_id)
+        return self.finish(output, returncode, tool=tool, command=command, title=title,
+                           agent=agent, session_id=session_id)
 
     def steer(self, action: str, target: str = "", note: str = "", session_id: str = "") -> Dict[str, Any]:
         """Operator → agent: queue a steering instruction (e.g. action='focus', target='/admin')."""
@@ -76,20 +83,22 @@ class GlassBoxClient:
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             return json.load(r).get("instructions", [])
 
-    def step(self, tool: str, command: str, title: str = "", session_id: str = "") -> "_Step":
+    def step(self, tool: str, command: str, title: str = "", agent: str = "", session_id: str = "") -> "_Step":
         """Context manager: marks running on enter, interprets output on exit.
 
             with gb.step("nmap", cmd) as s:
                 s.output, s.returncode = run(cmd)
         """
         sid = session_id or self.session_id
-        step_id = self.start(tool, command, title, session_id=sid)
-        return _Step(self, step_id, tool, command, sid)
+        step_id = self.start(tool, command, title, agent=agent, session_id=sid)
+        return _Step(self, step_id, tool, command, sid, agent)
 
 
 class _Step:
-    def __init__(self, client: GlassBoxClient, step_id: str, tool: str, command: str, session_id: str):
+    def __init__(self, client: GlassBoxClient, step_id: str, tool: str, command: str,
+                 session_id: str, agent: str = ""):
         self._c, self.id, self.tool, self.command, self._sid = client, step_id, tool, command, session_id
+        self.agent = agent
         self.output: str = ""
         self.returncode: Any = 0
 
@@ -100,6 +109,6 @@ class _Step:
         if exc_type is not None:              # tool blew up: capture it, don't swallow
             self.returncode = self.returncode or 1
             self.output = self.output or f"{exc_type.__name__}: {exc}"
-        self._c.finish(self.output, self.returncode, step_id=self.id,
-                       tool=self.tool, command=self.command, session_id=self._sid)
+        self._c.finish(self.output, self.returncode, step_id=self.id, tool=self.tool,
+                       command=self.command, agent=self.agent, session_id=self._sid)
         return False                          # re-raise any exception
