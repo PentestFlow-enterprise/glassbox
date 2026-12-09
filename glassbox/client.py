@@ -64,6 +64,18 @@ class GlassBoxClient:
         """One-shot: report a tool that has already finished."""
         return self.finish(output, returncode, tool=tool, command=command, title=title, session_id=session_id)
 
+    def steer(self, action: str, target: str = "", note: str = "", session_id: str = "") -> Dict[str, Any]:
+        """Operator → agent: queue a steering instruction (e.g. action='focus', target='/admin')."""
+        sid = session_id or self.session_id
+        return self._post(f"/api/sessions/{sid}/steer", {"action": action, "target": target, "note": note})
+
+    def poll_steer(self, session_id: str = "") -> list:
+        """Agent side: fetch and clear pending operator instructions. Call between steps."""
+        sid = session_id or self.session_id
+        req = urllib.request.Request(f"{self.base_url}/api/sessions/{sid}/steer", method="GET")
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            return json.load(r).get("instructions", [])
+
     def step(self, tool: str, command: str, title: str = "", session_id: str = "") -> "_Step":
         """Context manager: marks running on enter, interprets output on exit.
 

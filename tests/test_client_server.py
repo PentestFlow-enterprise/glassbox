@@ -41,6 +41,40 @@ def test_session_and_observe_roundtrip(base_url):
     assert sess["steps"][0]["tool"] == "nmap"
 
 
+def test_steer_queue_roundtrip(base_url):
+    gb = GlassBoxClient(base_url)
+    gb.session("http://t.example", source="test")
+    gb.steer("focus", "/admin")
+    instr = gb.poll_steer()
+    assert len(instr) == 1 and instr[0]["action"] == "focus" and instr[0]["target"] == "/admin"
+    assert gb.poll_steer() == []          # consumed/cleared
+
+
+def test_mcp_shim_run_command_executes_and_observes(base_url):
+    import json
+    import urllib.request
+
+    def rpc(obj):
+        req = urllib.request.Request(base_url + "/mcp", data=json.dumps(obj).encode(),
+                                     method="POST", headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req) as r:
+            return json.load(r)
+
+    assert rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize"})["result"]["serverInfo"]["name"] == "GlassBox"
+    assert rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"][0]["name"] == "run_command"
+
+    call = rpc({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+        "name": "run_command",
+        "arguments": {"command": "echo \"API_KEY='sk-test-abcdef'\"", "target": "http://mcp.example"}}})
+    assert call["result"]["isError"] is False
+
+    # the shim created an mcp session whose step carries the interpreted secret signal
+    with urllib.request.urlopen(f"{base_url}/api/sessions") as r:
+        sessions = json.load(r)["sessions"]
+    mcp_sessions = [s for s in sessions if s["source"] == "mcp"]
+    assert mcp_sessions and mcp_sessions[0]["step_count"] >= 1
+
+
 def test_step_context_manager_marks_running_then_interprets(base_url):
     gb = GlassBoxClient(base_url)
     gb.session("http://t.example", source="test")

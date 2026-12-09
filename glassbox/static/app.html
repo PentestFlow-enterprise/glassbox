@@ -93,7 +93,8 @@
   </span>
   <span class="grow"></span>
   <span id="conn">●</span>
-  <span>tool / agent output → <b style="color:var(--cyan)">observed</b> → <b style="color:var(--cyan)">interpreted</b> → streamed (SSE)</span>
+  <span style="color:#a78bfa">⟳ click an endpoint to steer the agent</span>
+  <span>· observed → interpreted → streamed (SSE)</span>
 </footer>
 
 <script>
@@ -177,10 +178,13 @@ function render(){
   paths.forEach((p,i)=>{
     const ey=paths.length>1?ty-span/2+i*(span/(paths.length-1)):ty;const col=SEVCOL[p.severity]||"#22d3ee";
     edges.appendChild(mk("path",{d:`M ${tx+58} ${ty} C ${tx+120} ${ty}, ${ex-70} ${ey}, ${ex-18} ${ey}`,fill:"none",stroke:col,"stroke-width":1.4,opacity:.5}));
-    const g2=mk("g",{});g2.classList.add("pop");
+    const g2=mk("g",{});g2.classList.add("pop");g2.style.cursor="pointer";
     g2.appendChild(mk("circle",{cx:ex,cy:ey,r:6,fill:col,opacity:.95}));
     if(SEVRANK[p.severity]>=3) g2.appendChild(mk("circle",{cx:ex,cy:ey,r:6,fill:"none",stroke:col,"stroke-width":1.5,opacity:.7,filter:"url(#glow)"}));
-    const tt=mk("text",{x:ex+12,y:ey+4,fill:col==="#22d3ee"?"#9fb0cf":col,"font-size":11.5,"font-weight":600,"font-family":"ui-monospace,Menlo,monospace"});tt.textContent=(p.path||p.label)+(p.status?"  "+p.status:"");g2.appendChild(tt);arts.appendChild(g2);
+    const tt=mk("text",{x:ex+12,y:ey+4,fill:col==="#22d3ee"?"#9fb0cf":col,"font-size":11.5,"font-weight":600,"font-family":"ui-monospace,Menlo,monospace"});tt.textContent=(p.path||p.label)+(p.status?"  "+p.status:"");g2.appendChild(tt);
+    const ti=mk("title",{});ti.textContent="Click to steer the agent → focus "+(p.path||p.label);g2.appendChild(ti);
+    g2.addEventListener("click",()=>sendSteer("focus",p.path||p.label));
+    arts.appendChild(g2);
   });
   if(paths.length){const h=mk("text",{x:ex,y:ty-span/2-22,"text-anchor":"middle",fill:"#7f8db0","font-size":10,"letter-spacing":"1px"});h.textContent="ATTACK SURFACE";arts.appendChild(h);}
   const pins=[...state.vulns.values(),...state.secrets.values()].filter(s=>SEVRANK[s.severity]>=3).sort((a,b)=>SEVRANK[b.severity]-SEVRANK[a.severity]).slice(0,4);
@@ -217,6 +221,19 @@ function pushFeed(step){
   });
   while(feed.childNodes.length>120) feed.removeChild(feed.lastChild);
 }
+function toast(msg){
+  const feed=el("feed");const d=document.createElement("div");d.className="ev";
+  d.innerHTML=`<div class="ic" style="background:#a78bfa;box-shadow:0 0 7px #a78bfa"></div><div class="b">
+    <div class="t" style="color:#c4b5fd">⟳ steer</div><div class="sub">${esc(msg)}</div></div>`;
+  feed.insertBefore(d,feed.firstChild);
+}
+async function sendSteer(action,target){
+  if(!runId) return;
+  try{
+    await fetch("/api/sessions/"+runId+"/steer",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({action,target})});
+  }catch(e){}
+}
 function onStep(step){
   state.steps.set(step.id,step);
   (step.signals||[]).forEach(addSignal);
@@ -238,6 +255,7 @@ function connect(id){
   es=new EventSource("/api/sessions/"+id+"/stream");
   es.addEventListener("meta",e=>{state.meta=JSON.parse(e.data);el("target").textContent="⌖ "+(state.meta.target||"");render();});
   es.addEventListener("step",e=>onStep(JSON.parse(e.data)));
+  es.addEventListener("steer",e=>{const i=JSON.parse(e.data);toast(`${i.action} → ${i.target||i.note||""} (sent to agent)`);});
   es.onopen=()=>{el("conn").style.color="#22c55e";};
   es.onerror=()=>{el("conn").style.color="#ef4444";};
 }

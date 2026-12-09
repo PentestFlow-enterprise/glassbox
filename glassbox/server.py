@@ -21,6 +21,7 @@ from queue import Empty, Queue
 from typing import Any, Dict, Tuple
 from urllib.parse import urlparse
 
+from . import mcp
 from .store import Store
 
 _STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -28,6 +29,7 @@ _STATIC = os.path.join(os.path.dirname(__file__), "static")
 
 class Handler(BaseHTTPRequestHandler):
     store: Store = None  # type: ignore  (injected by serve())
+    mcp_state: Dict[str, Any] = {}       # injected by serve(); MCP shim session binding
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):  # quieter default logging
@@ -90,6 +92,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in ("/", "/app.html", "/index.html"):
             return self._static("app.html", "text/html; charset=utf-8")
+        if path == "/mcp":
+            return self._json(200, {"server": mcp.SERVER_INFO, "transport": "streamable-http",
+                                    "protocolVersion": mcp.PROTOCOL_VERSION,
+                                    "hint": "POST JSON-RPC 2.0; exposes the run_command tool"})
         route, sid = self._match(path)
         if route == "sessions":
             return self._json(200, {"sessions": self.store.list_sessions()})
@@ -98,10 +104,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, s) if s else self._json(404, {"error": "no such session"})
         if route == "stream":
             return self._stream(sid)
+        if route == "steer":                       # agent polls for operator instructions
+            return self._json(200, {"instructions": self.store.take_steer(sid)})
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/mcp":
+            return self._mcp()
         route, sid = self._match(path)
         if route == "sessions":
             b = self._body()
@@ -117,6 +127,10 @@ class Handler(BaseHTTPRequestHandler):
                                                 step_id=b.get("step_id", ""), tool=b.get("tool", ""),
                                                 command=b.get("command", ""), title=b.get("title", ""))
             return self._json(200, {"step": step}) if step else self._json(404, {"error": "no such session"})
+        if route == "steer":                       # operator -> agent instruction
+            b = self._body()
+            instr = self.store.add_steer(sid, b.get("action", ""), b.get("target", ""), b.get("note", ""))
+            return self._json(200, {"steer": instr}) if instr else self._json(404, {"error": "no such session"})
         self._json(404, {"error": "not found"})
 
     # --- SSE --------------------------------------------------------------
@@ -147,8 +161,32 @@ class Handler(BaseHTTPRequestHandler):
             self.store.unsubscribe(sid, q)
 
 
+    # --- MCP shim (optional; the one place GlassBox executes commands) -----
+    def _mcp(self):
+        token = self.mcp_state.get("token")
+        if token:
+            auth = self.headers.get("Authorization", "")
+            given = auth[7:].strip() if auth.startswith("Bearer ") else auth.strip()
+            if given != token:
+                return self._json(401, {"jsonrpc": "2.0", "id": None,
+                                        "error": {"code": -32001, "message": "Unauthorized"}})
+        payload = self._body()
+        if isinstance(payload, list):
+            out = [r for r in (mcp.handle_jsonrpc(m, self.store, self.mcp_state) for m in payload) if r is not None]
+            return self._json(200, out) if out else self._json(200, [])
+        resp = mcp.handle_jsonrpc(payload, self.store, self.mcp_state)
+        return self._json(200, resp if resp is not None else {"jsonrpc": "2.0", "id": None, "result": {}})
+
+
 def serve(host: str = "127.0.0.1", port: int = 7000, store: Store = None) -> ThreadingHTTPServer:
     Handler.store = store or Store()
+    Handler.mcp_state = {
+        "session_id": None,
+        "target": os.environ.get("GLASSBOX_MCP_TARGET", ""),
+        "source": os.environ.get("GLASSBOX_MCP_SOURCE", "mcp"),
+        "token": os.environ.get("GLASSBOX_MCP_TOKEN", ""),
+        "timeout": 150,
+    }
     httpd = ThreadingHTTPServer((host, port), Handler)
     httpd.daemon_threads = True
     return httpd

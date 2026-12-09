@@ -34,7 +34,7 @@ class Store:
         sess = {
             "id": sid, "target": target, "host": interpreter.target_host(target),
             "source": source or "agent", "name": name or target,
-            "created_at": _now(), "steps": [],
+            "created_at": _now(), "steps": [], "steer": [],
         }
         with self._lock:
             self._sessions[sid] = sess
@@ -92,6 +92,28 @@ class Store:
             snap = dict(step)
         self._publish(sid, "step", snap)
         return snap
+
+    # --- steering (operator -> agent back-channel) ------------------------
+    def add_steer(self, sid: str, action: str, target: str = "", note: str = "") -> Optional[Dict[str, Any]]:
+        """Queue an operator instruction for the agent to pick up, and notify viewers."""
+        instr = {"id": "steer-" + uuid.uuid4().hex[:8], "action": action,
+                 "target": target, "note": note, "ts": _now()}
+        with self._lock:
+            s = self._sessions.get(sid)
+            if s is None:
+                return None
+            s["steer"].append(instr)
+        self._publish(sid, "steer", instr)
+        return instr
+
+    def take_steer(self, sid: str) -> list:
+        """Return and CLEAR pending instructions — the agent consumes these."""
+        with self._lock:
+            s = self._sessions.get(sid)
+            if s is None:
+                return []
+            pending, s["steer"] = s["steer"], []
+            return pending
 
     # --- pub/sub ----------------------------------------------------------
     def subscribe(self, sid: str) -> Optional[Queue]:

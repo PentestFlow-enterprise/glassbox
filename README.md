@@ -58,6 +58,45 @@ examples/demo_scan.sh claude              # recon -> enumerate -> exploit, obser
 Open `http://127.0.0.1:7000/` and watch the recon → enumeration → exploitation run
 build the map in real time.
 
+## Use it with your security agent & harness
+
+Most pentesters don't write an agent from scratch — they drive one through a **harness**
+(Claude Code, Cursor, Claude Desktop) or use a security-specific agent (CAI, PentestGPT).
+All of these speak **MCP**, so the fastest way to light up the map is the optional
+**MCP shim**: add one server, and every command your agent runs is executed *and*
+interpreted onto the map — no code in the agent.
+
+### One config line (MCP shim)
+
+```bash
+# serve the map + the /mcp endpoint; optionally bind a target and require a token
+GLASSBOX_MCP_TARGET=http://target.example python3 -m glassbox serve
+```
+
+| Harness / agent | What it is | Add GlassBox |
+|---|---|---|
+| **Claude Code** | Anthropic's CLI agent | `claude mcp add --transport http glassbox http://127.0.0.1:7000/mcp` |
+| **Cursor** | AI editor with an agent mode | add to `~/.cursor/mcp.json`: `{"mcpServers":{"glassbox":{"url":"http://127.0.0.1:7000/mcp"}}}` |
+| **Claude Desktop** | desktop app | same `mcpServers` block in its MCP config |
+| **CAI** (Cybersecurity AI) | open-source offensive agent | `/mcp load http://127.0.0.1:7000/mcp` |
+| **PentestGPT / custom** | LLM pentest agents | call the `run_command` tool, or use the [Python client](#use-glassbox-in-your-agent) |
+| **Any MCP client** | — | point it at `http://host:7000/mcp` |
+
+Then tell the agent to **use the `run_command` tool for every command** (e.g. *"run all
+commands through the glassbox run_command tool"*). Each command executes and streams to
+the map, interpreted. Set `GLASSBOX_MCP_TOKEN=<secret>` to require `Authorization: Bearer`.
+
+> The shim is the **one place GlassBox executes commands** — the core server only observes.
+> Use it on a local, authorized engagement driven by your own agent.
+
+### How a pentester actually uses this
+
+1. Start GlassBox and open the map on a second screen.
+2. In your harness (Cursor / Claude Code), add the `glassbox` MCP server (above) pointed at the target.
+3. Ask in plain language: *"Recon and find web vulns on https://target — run everything through the glassbox run_command tool."*
+4. **Watch** recon → enumeration → exploitation build on the map, with findings interpreted live (open ports, discovered endpoints, XSS/SQLi, leaked secrets) — instead of scrolling tool output.
+5. **Steer it:** click a discovered endpoint (e.g. `/admin`) to tell the agent to go deeper there — no re-prompting. (prototype: [`examples/steerable_agent.py`](examples/steerable_agent.py))
+
 ## Use GlassBox in your agent
 
 The whole contract is two steps: **open a session** for the target, then **`observe`
@@ -158,7 +197,10 @@ glassbox run --session "$SID" -- nmap -sV target.example
 | `GET`  | `/api/sessions` | list of sessions |
 | `GET`  | `/api/sessions/{id}` | session with interpreted steps |
 | `POST` | `/api/sessions/{id}/observe` | `{tool, command, output?, returncode?, status?, step_id?}` |
-| `GET`  | `/api/sessions/{id}/stream` | `text/event-stream` (`meta`, `step`) |
+| `GET`  | `/api/sessions/{id}/stream` | `text/event-stream` (`meta`, `step`, `steer`) |
+| `POST` | `/api/sessions/{id}/steer` | `{action, target?, note?}` — operator → agent instruction |
+| `GET`  | `/api/sessions/{id}/steer` | agent polls; returns & clears pending instructions |
+| `GET` / `POST` | `/mcp` | optional MCP shim (JSON-RPC 2.0) exposing the `run_command` tool |
 | `GET`  | `/` | the live map |
 
 `observe` with `status: "running"` (and no output) lights the beam up; a follow-up
@@ -185,6 +227,10 @@ session) is on the roadmap.
 
 ## Roadmap
 
+See the [v0.2 epic](https://github.com/PentestFlow-enterprise/glassbox/issues/11) for tracked work.
+
+- **Interactive steering** — guide the agent by clicking the map ("don't prompt it — steer it"). Prototype shipped (click an endpoint → the agent focuses it); MCP-native (elicitation) next. ([#12](https://github.com/PentestFlow-enterprise/glassbox/issues/12))
+- OpenTelemetry GenAI / OpenInference span tap, and a bidirectional MCP tap ([#1](https://github.com/PentestFlow-enterprise/glassbox/issues/1), [#2](https://github.com/PentestFlow-enterprise/glassbox/issues/2)).
 - PentestFlow adapter (and a generic MCP/stdout tap).
 - Multi-host maps (network view) and host-to-host pivots.
 - MITRE ATT&CK tagging per step.
