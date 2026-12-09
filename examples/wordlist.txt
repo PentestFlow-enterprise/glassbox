@@ -1,0 +1,13 @@
+admin
+login
+search
+backup
+robots.txt
+config.php.bak
+users
+images
+css
+js
+api
+uploads
+.git
