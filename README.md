@@ -13,6 +13,10 @@ stream into something you can *watch and understand* — every output read live.
 
 ![GlassBox live attack map](docs/demo.png)
 
+**Click the map to steer the agent** — point at a discovered endpoint and the agent goes deeper there, no re-prompting:
+
+![Click-to-steer: clicking /admin sends the agent to explore it](docs/steer.gif)
+
 > Core is **pure Python standard library** — no pip install needed to run the
 > server. The optional demo target needs Flask.
 
