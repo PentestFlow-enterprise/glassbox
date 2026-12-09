@@ -58,6 +58,80 @@ examples/demo_scan.sh claude              # recon -> enumerate -> exploit, obser
 Open `http://127.0.0.1:7000/` and watch the recon → enumeration → exploitation run
 build the map in real time.
 
+## Use GlassBox in your agent
+
+The whole contract is two steps: **open a session** for the target, then **`observe`
+each tool your agent runs**. GlassBox interprets the output and streams it to the map —
+your agent logic is untouched, and GlassBox never executes anything itself.
+
+### Python (bundled client, stdlib-only)
+
+```python
+from glassbox import GlassBoxClient
+
+gb = GlassBoxClient("http://127.0.0.1:7000")
+gb.session("http://target.example", source="my-agent")   # 1) open a session
+
+# 2) wrap each tool your agent runs — the beam shows "running", output is interpreted on exit
+with gb.step("nmap", "nmap -sV target.example") as step:
+    step.output, step.returncode = run_my_tool("nmap -sV target.example")
+
+# ...or report a tool that already finished, in one call:
+gb.observe(tool="sqlmap", command="sqlmap -u …", output=result_text, returncode=0)
+```
+
+A runnable template is in [`examples/integrate_agent.py`](examples/integrate_agent.py).
+
+### Any language (raw HTTP)
+
+The client is just two POSTs — call them from any stack:
+
+```bash
+# open a session
+SID=$(curl -s localhost:7000/api/sessions \
+  -d '{"target":"http://target.example","source":"my-agent"}' | jq -r .id)
+
+# observe a tool the agent ran
+curl -s localhost:7000/api/sessions/$SID/observe -d '{
+  "tool":"nmap","command":"nmap -sV target.example",
+  "output":"8000/tcp open http Apache httpd 2.2.8","returncode":0
+}'
+```
+
+Send `{"tool":…,"command":…,"status":"running"}` first (no output) to light the beam up
+live, then a second call with the returned `step_id` + `output` to complete it.
+
+### Inside a framework (wrap the tool-execution hook)
+
+Wherever your framework surfaces "a tool is about to run / just ran", make the two
+`observe` calls. For example, a **LangChain** callback:
+
+```python
+from langchain_core.callbacks import BaseCallbackHandler
+from glassbox import GlassBoxClient
+
+class GlassBoxCallback(BaseCallbackHandler):
+    def __init__(self, target):
+        self.gb = GlassBoxClient(); self.gb.session(target, source="langchain"); self.ids = {}
+    def on_tool_start(self, serialized, input_str, *, run_id, **kw):
+        self.ids[run_id] = self.gb.start(serialized.get("name","tool"), input_str)
+    def on_tool_end(self, output, *, run_id, **kw):
+        self.gb.finish(str(output), 0, step_id=self.ids.pop(run_id, ""))
+```
+
+The same shape works for **OpenAI Agents SDK / Anthropic tool loops** (call `gb.observe`
+when you execute a `tool_use` / function call and get its result), **CrewAI**, and
+**LangGraph** (observe on each tool node). For agents that speak **MCP** or emit
+**OpenTelemetry** traces, native taps are on the [roadmap](https://github.com/PentestFlow-enterprise/glassbox/issues/11)
+so no code change will be needed.
+
+### No agent? Pipe any command
+
+```bash
+SID=$(glassbox session --target http://target.example --source script)
+glassbox run --session "$SID" -- nmap -sV target.example
+```
+
 ## How it works
 
 ```

@@ -11,22 +11,13 @@ to run — your agent or script does.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import subprocess
 import sys
-import urllib.request
-from typing import Any, Dict
+
+from .client import GlassBoxClient
 
 DEFAULT_URL = os.environ.get("GLASSBOX_URL", "http://127.0.0.1:7000")
-
-
-def _api(url: str, method: str, path: str, body: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url.rstrip("/") + path, data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
 
 
 def _cmd_serve(a) -> int:
@@ -42,10 +33,10 @@ def _cmd_serve(a) -> int:
 
 
 def _cmd_session(a) -> int:
-    s = _api(a.url, "POST", "/api/sessions", {"target": a.target, "source": a.source, "name": a.name or ""})
-    # print only the id on stdout so it can be captured: SID=$(glassbox session --target ...)
-    print(s["id"])
-    print(f"session {s['id']} · target {s['target']} · host {s['host']}", file=sys.stderr)
+    gb = GlassBoxClient(a.url)
+    sid = gb.session(a.target, source=a.source, name=a.name or "")
+    print(sid)  # only the id on stdout: SID=$(glassbox session --target ...)
+    print(f"session {sid} · target {a.target}", file=sys.stderr)
     return 0
 
 
@@ -53,12 +44,10 @@ def _cmd_run(a) -> int:
     if not a.command:
         print("error: provide a command after --", file=sys.stderr)
         return 2
+    gb = GlassBoxClient(a.url, session_id=a.session)
     tool = os.path.basename(a.command[0])
     cmdline = " ".join(a.command)
-    # mark running (lights up the beam immediately)
-    started = _api(a.url, "POST", f"/api/sessions/{a.session}/observe",
-                   {"tool": tool, "command": cmdline, "title": a.title or "", "status": "running"})
-    step_id = (started.get("step") or {}).get("id", "")
+    step_id = gb.start(tool, cmdline, title=a.title or "")  # lights up the beam immediately
     try:
         proc = subprocess.run(a.command, capture_output=True, text=True, timeout=a.timeout)
         out = ((proc.stdout or "") + (("\n" + proc.stderr) if proc.stderr else "")).strip()
@@ -67,8 +56,7 @@ def _cmd_run(a) -> int:
         out, rc = "[command timed out]", -9
     except FileNotFoundError:
         out, rc = f"command not found: {tool}", 127
-    res = _api(a.url, "POST", f"/api/sessions/{a.session}/observe",
-               {"step_id": step_id, "tool": tool, "command": cmdline, "output": out, "returncode": rc})
+    res = gb.finish(out, rc, step_id=step_id, tool=tool, command=cmdline)
     sigs = (res.get("step") or {}).get("signals", [])
     print(f"[{tool}] rc={rc} · {len(sigs)} signal(s): "
           + ", ".join(f"{s['severity']}:{s['label']}" for s in sigs[:4]) + ("…" if len(sigs) > 4 else ""))

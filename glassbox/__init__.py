@@ -7,3 +7,6 @@ exposed secrets), and streams it to a live map in real time.
 __version__ = "0.1.0"
 
 from . import interpreter, store  # noqa: F401
+from .client import GlassBoxClient  # noqa: F401
+
+__all__ = ["GlassBoxClient", "interpreter", "store"]
