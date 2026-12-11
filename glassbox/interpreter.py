@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List
 
+from glassbox import phases
+
 Signal = Dict[str, Any]  # a plain dict so it JSON-serializes straight to the wire
 
 SEV_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -182,6 +184,14 @@ def interpret(tool: str, command: str, output: str, returncode: Any = 0) -> List
         k = f"{s['type']}:{s['label']}"
         if k not in best or SEV_RANK[s["severity"]] > SEV_RANK[best[k]["severity"]]:
             best[k] = s
+    # Stage every signal in the kill chain and tag it with MITRE ATT&CK, so the
+    # map can group by phase and filter by technique (shape wins over tool name).
+    tag = phases.classify(tool, command or "")
+    for s in best.values():
+        s.setdefault("phase", tag["phase"])
+        s.setdefault("tactic", tag["tactic"])
+        s.setdefault("technique", tag["technique"])
+        s.setdefault("technique_name", tag["technique_name"])
     return list(best.values())
 
 
