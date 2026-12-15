@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+out/
+.venv/
+.impeccable/
+.claude/settings.local.json
+
+# build / packaging artifacts
+dist/
+build/
+*.egg-info/
+*.pyz

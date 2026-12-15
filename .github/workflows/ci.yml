@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.9', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run tests (stdlib only — no install needed)
+        run: python -m unittest discover -s tests -v
+      - name: Smoke-test the CLI and the standalone build
+        run: |
+          python -m glassbox verify out/audit.jsonl || true
+          bash scripts/build.sh zipapp
+          ./dist/glassbox --help >/dev/null 2>&1 || ./dist/glassbox 2>&1 | head -1

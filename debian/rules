@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+# Build GlassBox the Debian way: dh-python + pybuild drive the project's
+# pyproject.toml (setuptools) and install the `glassbox` console entry point.
+
+export PYBUILD_NAME=glassbox
+
+%:
+	dh $@ --buildsystem=pybuild
+
+# Run the (stdlib) test suite against the built package during the build.
+override_dh_auto_test:
+	cd $(CURDIR) && python3 -m unittest discover -s tests

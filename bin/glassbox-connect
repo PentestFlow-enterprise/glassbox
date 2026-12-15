@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Connect a folder to GlassBox, then launch Claude Code in it.
+# Only Claude sessions started in that folder are mirrored.
+#
+# Usage:
+#   bin/mirror-connect <dir> [--log PATH] [--launch]
+#
+# Without --launch it scaffolds the folder and prints the steps.
+# With --launch it also exports GLASSBOX_LOG (if --log given), cd's in, and
+# execs `claude` (requires the claude CLI on PATH).
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+launch=0; args=()
+for a in "$@"; do
+  if [ "$a" = "--launch" ]; then launch=1; else args+=("$a"); fi
+done
+
+# Scaffold via the package (repo root on PYTHONPATH so it imports without install).
+PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}" python3 -m glassbox connect "${args[@]}"
+
+if [ "$launch" -eq 1 ]; then
+  dir="${args[0]}"
+  log="$dir/.glassbox/audit.jsonl"
+  for ((i=0; i<${#args[@]}; i++)); do
+    [ "${args[$i]}" = "--log" ] && log="${args[$((i+1))]}"
+  done
+  export GLASSBOX_LOG="$(cd "$dir" && pwd)/.glassbox/audit.jsonl"
+  [ "$log" != "$dir/.glassbox/audit.jsonl" ] && export GLASSBOX_LOG="$log"
+  echo "launching claude in $dir (GLASSBOX_LOG=$GLASSBOX_LOG) ..."
+  cd "$dir" && exec claude
+fi

@@ -1,0 +1,33 @@
+Source: glassbox-sec
+Section: utils
+Priority: optional
+Maintainer: yabets143 <yabetsworkaferahu@gmail.com>
+Build-Depends: debhelper-compat (= 13),
+               dh-sequence-python3,
+               pybuild-plugin-pyproject,
+               python3-all,
+               python3-setuptools
+Standards-Version: 4.7.0
+Homepage: https://github.com/PentestFlow-enterprise/glassbox-sec
+Vcs-Git: https://github.com/PentestFlow-enterprise/glassbox-sec.git
+Vcs-Browser: https://github.com/PentestFlow-enterprise/glassbox-sec
+Rules-Requires-Root: no
+
+Package: glassbox-sec
+Architecture: all
+Depends: ${python3:Depends},
+         ${misc:Depends}
+Description: live glass box around any AI pentest agent
+ GlassBox observes, classifies (MITRE ATT&CK + Cyber Kill Chain), risk-gates,
+ audits and visualises every command an AI security agent runs, turning an opaque
+ "input to final report" agent into something an operator can watch and audit.
+ .
+ It ships the "glassbox" command-line tool and a live, local web dashboard with
+ four views (reasoning trace, kill-chain plan, per-asset attack path, and per
+ sub-agent actors), an interpreter that turns raw tool output into severity-rated
+ findings, per-target differentiation, an MCP shim so any agent harness can drive
+ it, SARIF export, and a tamper-evident hash-chained audit log.
+ .
+ It is pure Python standard library with no runtime dependencies beyond python3,
+ and executes nothing by default: command execution is opt-in and intended for
+ authorised, sandboxed penetration-testing engagements only.

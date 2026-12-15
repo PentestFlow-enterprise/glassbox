@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glassbox-sec"
+version = "0.2.0"
+description = "A live glass box around any AI pentest agent — observe, classify (MITRE ATT&CK + kill-chain), gate, audit, and visualize every command. Pure stdlib."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "yabets143", email = "yabetsworkaferahu@gmail.com" }]
+keywords = [
+    "security", "pentest", "offensive-security", "observability", "mcp",
+    "llm-agent", "ai-agent", "mitre-attack", "kill-chain", "sarif", "audit",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Security",
+    "Topic :: System :: Monitoring",
+]
+dependencies = []  # pure standard library — nothing to install
+
+[project.urls]
+Homepage = "https://github.com/PentestFlow-enterprise/glassbox-sec"
+Source = "https://github.com/PentestFlow-enterprise/glassbox-sec"
+
+# The terminal command users get: `glassbox`
+[project.scripts]
+glassbox = "glassbox.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["glassbox*"]
+
+[tool.setuptools.package-data]
+glassbox = ["integrations/*.py"]

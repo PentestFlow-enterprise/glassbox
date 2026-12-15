@@ -1,0 +1,56 @@
+.TH GLASSBOX 1 "December 2026" "glassbox 0.2.0" "User Commands"
+.SH NAME
+glassbox \- live glass box around any AI pentest agent
+.SH SYNOPSIS
+.B glassbox
+.I command
+[\fIoptions\fR]
+.SH DESCRIPTION
+.B glassbox
+observes, classifies (MITRE ATT&CK and the Cyber Kill Chain), risk\-gates, audits
+and visualises every command an AI security agent runs. It records each command to a
+tamper\-evident, hash\-chained audit log and serves a live local web dashboard.
+.PP
+By default nothing is executed; command execution is opt\-in and intended for
+authorised, sandboxed penetration\-testing engagements only.
+.SH COMMANDS
+.TP
+.B dashboard \fILOG\fR [\fB\-\-port\fR \fIN\fR] [\fB\-\-mcp\fR] [\fB\-\-mcp\-exec\fR]
+Serve the live dashboard for an audit log at http://127.0.0.1:8777. With
+.B \-\-mcp
+it also answers MCP at POST /mcp so any agent harness can drive it;
+.B \-\-mcp\-exec
+additionally executes the agent's commands (authorised, sandboxed use only).
+.TP
+.B verify \fILOG\fR
+Re\-walk the hash chain and report whether the audit log is intact.
+.TP
+.B report \fILOG\fR [\fB\-\-out\fR \fIDIR\fR] [\fB\-\-sarif\fR]
+Rebuild the HTML timeline and the MITRE ATT&CK Navigator layer from the log.
+With
+.B \-\-sarif
+also export findings as SARIF 2.1.0 for Faraday/DefectDojo/SIEM ingest.
+.TP
+.B connect \fIDIR\fR [\fB\-\-log\fR \fIPATH\fR]
+Wire a folder's Claude Code configuration so sessions started there are mirrored.
+.TP
+.B hook
+Internal: the Claude Code hook entry point; reads one event on standard input.
+.SH ENVIRONMENT
+.TP
+.B GLASSBOX_LOG
+Path to the audit log used by the hook (default \fI<cwd>/.glassbox/audit.jsonl\fR).
+.TP
+.B GLASSBOX_MCP_TOKEN
+If set, the MCP endpoint requires an \fBAuthorization: Bearer\fR token.
+.SH EXAMPLES
+.TP
+Serve a dashboard:
+.B glassbox dashboard out/audit.jsonl
+.TP
+Verify the audit log:
+.B glassbox verify out/audit.jsonl
+.SH HOMEPAGE
+https://github.com/PentestFlow-enterprise/glassbox-sec
+.SH AUTHOR
+yabets143 <yabetsworkaferahu@gmail.com>
