@@ -1,12 +1,15 @@
-"""GlassBox — a live, interpreted attack map for security tools and AI agents.
+"""GlassBox — make cyber agent actions observable, meaningful, and auditable.
 
-Watch the black box work: GlassBox observes raw tool output, interprets it into
-structured intel (open ports, discovered endpoints, confirmed vulnerabilities,
-exposed secrets), and streams it to a live map in real time.
+The package turns an agent's raw command stream into enriched, classified records
+(MITRE ATT&CK + kill-chain phase + risk + stated intent + approval decision) and
+renders them as a timeline and a MITRE ATT&CK Navigator layer.
+
+See ``docs/RESEARCH.md`` for the design rationale.
 """
+
+from glassbox.schema import CommandRecord
+from glassbox.recorder import GlassBoxRecorder
+from glassbox.classifier import classify
+
+__all__ = ["CommandRecord", "GlassBoxRecorder", "classify"]
 __version__ = "0.1.0"
-
-from . import interpreter, store  # noqa: F401
-from .client import GlassBoxClient  # noqa: F401
-
-__all__ = ["GlassBoxClient", "interpreter", "store"]

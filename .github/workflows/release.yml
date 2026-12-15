@@ -1,0 +1,84 @@
+name: release
+
+# Cut a release by pushing a version tag:  git tag v0.2.1 && git push origin v0.2.1
+# Do that on a major update or a resolved security issue (see docs/RELEASING.md).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create the GitHub Release + push the gh-pages APT repo
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      HAS_GPG: ${{ secrets.GPG_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run tests
+        run: python -m unittest discover -s tests
+
+      - name: Install build tooling (deb + apt repo)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev apt-utils
+          python -m pip install --quiet build
+
+      - name: Build standalone binary, .deb, wheel + sdist
+        run: bash scripts/build.sh all
+
+      - name: Publish GitHub Release with assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/glassbox
+            dist/glassbox-sec_*.deb
+            dist/*.whl
+            dist/*.tar.gz
+          generate_release_notes: true
+
+      # --- global `apt install glassbox-sec`: signed repo on GitHub Pages ---
+      # Runs only once GPG_PRIVATE_KEY + GPG_PASSPHRASE secrets are set (see RELEASING.md).
+      - name: Build signed APT repository
+        if: env.HAS_GPG == 'true'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: bash scripts/apt-repo.sh
+
+      - name: Deploy APT repository to Pages
+        if: env.HAS_GPG == 'true'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./public
+          force_orphan: true
+
+      # Keep the Homebrew formula pointing at this release's binary (version + sha256).
+      - name: Refresh Homebrew formula on main
+        continue-on-error: true
+        run: |
+          set -e
+          sha="$(sha256sum dist/glassbox | awk '{print $1}')"
+          ver="${GITHUB_REF_NAME#v}"
+          git fetch origin main
+          git switch -c _formula FETCH_HEAD
+          python3 - "$ver" "$sha" <<'PY'
+          import re, sys
+          ver, sha = sys.argv[1], sys.argv[2]
+          p = "Formula/glassbox-sec.rb"
+          s = open(p).read()
+          s = re.sub(r'version "[^"]*"', f'version "{ver}"', s, count=1)
+          s = re.sub(r'sha256 "[^"]*"', f'sha256 "{sha}"', s, count=1)
+          open(p, "w").write(s)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/glassbox-sec.rb
+          git commit -m "brew: glassbox-sec ${ver}" || exit 0
+          git push origin _formula:main

@@ -1,25 +1,12 @@
-# Python
 __pycache__/
-*.py[cod]
-*.egg-info/
-.eggs/
-build/
-dist/
+*.pyc
+out/
 .venv/
-venv/
-env/
+.impeccable/
+.claude/settings.local.json
 
-# Test / tooling
-.pytest_cache/
-.coverage
-htmlcov/
-
-# OS / editor
-.DS_Store
-*.swp
-.idea/
-.vscode/
-
-# Local captures / screenshots
-*.png
-!docs/*.png
+# build / packaging artifacts
+dist/
+build/
+*.egg-info/
+*.pyz

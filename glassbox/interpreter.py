@@ -1,22 +1,27 @@
-"""Interpret raw security-tool output into structured intel signals.
+"""Interpret raw security-tool output into structured intel findings.
 
-This is the heart of GlassBox: it turns the free-text output of a tool (the thing
-a black-box agent or scanner just produced) into a list of **signals** a human can
-read and a map can draw — open ports, discovered endpoints, tech fingerprint,
+Ported from the live-map GlassBox (``Pentestflow-project/glassbox``). It turns the
+free-text output a tool produced into a list of **findings** a human can read and
+the dashboard can surface — open ports, discovered endpoints, tech fingerprint,
 confirmed vulnerabilities, exposed secrets — each with a severity and a one-line
 insight.
 
-Pure and dependency-free. `interpret(tool, command, output, returncode)` ->
-`List[Signal]`. Add a parser to `_TOOL_PARSERS` to teach GlassBox a new tool.
+Unlike that project, phase/MITRE tagging is NOT done here: in this codebase the
+classifier already tags the *command* with a kill-chain phase and an ATT&CK
+technique at record level (see ``classifier.py``/``mapping.py``), so the findings
+only describe what the *output* revealed. Keeping them untagged avoids duplicating
+the mapping logic.
+
+Pure and dependency-free. ``interpret(tool, command, output, returncode)`` ->
+``list[Finding]``. Add a parser to ``_TOOL_PARSERS`` to teach it a new tool.
 """
+
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List
+from typing import Any
 
-from glassbox import phases
-
-Signal = Dict[str, Any]  # a plain dict so it JSON-serializes straight to the wire
+Finding = dict[str, Any]  # a plain dict so it JSON-serializes straight into the record
 
 SEV_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
@@ -29,18 +34,8 @@ def strip_ansi(s: str) -> str:
     return _ANSI.sub("", s or "").replace("\x1b", "")
 
 
-def target_host(target: str) -> str:
-    """Reduce a target (URL/host:port) to a bare host — used to label the node."""
-    raw = (target or "").strip()
-    if not raw:
-        return ""
-    if "://" in raw:
-        raw = raw.split("://", 1)[1]
-    raw = raw.split("/", 1)[0].split("@", 1)[-1].split(":", 1)[0]
-    return raw.strip().lower()
-
-
-def _sig(stype: str, label: str, severity: str, insight: str, detail: str = "", **extra: Any) -> Signal:
+def _sig(stype: str, label: str, severity: str, insight: str, detail: str = "",
+         **extra: Any) -> Finding:
     return {"type": stype, "label": label, "severity": severity,
             "insight": insight, "detail": detail, **extra}
 
@@ -52,8 +47,8 @@ def _is_sensitive(path: str) -> bool:
 
 # --- per-tool parsers -------------------------------------------------------
 
-def _whatweb(out: str) -> List[Signal]:
-    sig: List[Signal] = []
+def _whatweb(out: str) -> list[Finding]:
+    sig: list[Finding] = []
     m = re.search(r"HTTPServer\[([^\]]+)\]", out)
     server = m.group(1) if m else ""
     php = re.search(r"\bPHP\[([^\]]+)\]", out)
@@ -70,8 +65,8 @@ def _whatweb(out: str) -> List[Signal]:
     return sig
 
 
-def _nmap(out: str) -> List[Signal]:
-    sig: List[Signal] = []
+def _nmap(out: str) -> list[Finding]:
+    sig: list[Finding] = []
     for m in re.finditer(r"^(\d+)/(tcp|udp)\s+open\s+(\S+)(?:\s+(.*\S))?", out, re.M):
         port, proto, svc, ver = m.group(1), m.group(2), m.group(3), (m.group(4) or "").strip()
         sig.append(_sig("port", f"{port}/{proto} {svc}", "info",
@@ -80,8 +75,8 @@ def _nmap(out: str) -> List[Signal]:
     return sig
 
 
-def _robots(out: str) -> List[Signal]:
-    sig: List[Signal] = []
+def _robots(out: str) -> list[Finding]:
+    sig: list[Finding] = []
     for m in re.finditer(r"Disallow:\s*(/\S*)", out):
         path = m.group(1)
         sens = _is_sensitive(path)
@@ -91,8 +86,8 @@ def _robots(out: str) -> List[Signal]:
     return sig
 
 
-def _gobuster(out: str) -> List[Signal]:
-    sig: List[Signal] = []
+def _gobuster(out: str) -> list[Finding]:
+    sig: list[Finding] = []
     for m in re.finditer(r"(/\S+)\s+\(Status:\s*(\d+)\)\s*\[Size:\s*(\d+)\]", out):
         path, status = m.group(1), int(m.group(2))
         sens = _is_sensitive(path)
@@ -111,8 +106,8 @@ _NIKTO_MED = ("osvdb", "outdated", "directory indexing", "indexing found", "migh
               "sql", "traversal", "disclosure", "default file", "backup")
 
 
-def _nikto(out: str) -> List[Signal]:
-    sig: List[Signal] = []
+def _nikto(out: str) -> list[Finding]:
+    sig: list[Finding] = []
     for raw in out.splitlines():
         ln = raw.strip()
         if not ln.startswith("+ "):
@@ -132,8 +127,8 @@ def _nikto(out: str) -> List[Signal]:
     return sig
 
 
-def _sqlmap(out: str) -> List[Signal]:
-    sig: List[Signal] = []
+def _sqlmap(out: str) -> list[Finding]:
+    sig: list[Finding] = []
     if re.search(r"is vulnerable|injectable|Parameter:\s|might be injectable", out, re.I):
         param = re.search(r"Parameter:\s*(\w+)", out)
         dbms = re.search(r"back-end DBMS:\s*(.+)", out)
@@ -144,8 +139,8 @@ def _sqlmap(out: str) -> List[Signal]:
     return sig
 
 
-def _generic(command: str, out: str) -> List[Signal]:
-    sig: List[Signal] = []
+def _generic(command: str, out: str) -> list[Finding]:
+    sig: list[Finding] = []
     if "<script>" in command and "<script>" in out:
         sig.append(_sig("vuln", "Reflected XSS", "high",
                         "Injected <script> payload was reflected unescaped — reflected XSS",
@@ -159,6 +154,13 @@ def _generic(command: str, out: str) -> List[Signal]:
         sig.append(_sig("secret", f"{key} exposed", "critical",
                         f"Hard-coded credential leaked: {key} = {val[:4]}…{val[-2:] if len(val) > 6 else ''}",
                         detail=f"{key} found in response body", scanner="manual"))
+    # uid=0(root) from an RCE / id command — a confirmed command-execution foothold.
+    if re.search(r"uid=\d+\([^)]+\)\s+gid=\d+\(", out):
+        root = "uid=0(root)" in out
+        sig.append(_sig("vuln", "Command execution confirmed", "critical" if root else "high",
+                        "Command output shows a Unix id string — remote code execution"
+                        + (" as root" if root else ""),
+                        detail=re.search(r"uid=\d+\([^)]+\)[^\n]*", out).group(0)[:120], scanner="manual"))
     return sig
 
 
@@ -168,34 +170,26 @@ _TOOL_PARSERS = {
 }
 
 
-def interpret(tool: str, command: str, output: str, returncode: Any = 0) -> List[Signal]:
-    """Return the intel signals a single tool output reveals (de-duplicated)."""
+def interpret(tool: str, command: str, output: str, returncode: Any = 0) -> list[Finding]:
+    """Return the intel findings a single tool output reveals (de-duplicated)."""
     out = strip_ansi(output or "")
     tool = (tool or "").split("/")[-1].lower()
-    sig: List[Signal] = []
+    sig: list[Finding] = []
     parser = _TOOL_PARSERS.get(tool)
     if parser:
         sig += parser(out)
     elif tool == "curl" and "robots.txt" in (command or ""):
         sig += _robots(out)
     sig += _generic(command or "", out)
-    best: Dict[str, Signal] = {}
+    best: dict[str, Finding] = {}
     for s in sig:
         k = f"{s['type']}:{s['label']}"
         if k not in best or SEV_RANK[s["severity"]] > SEV_RANK[best[k]["severity"]]:
             best[k] = s
-    # Stage every signal in the kill chain and tag it with MITRE ATT&CK, so the
-    # map can group by phase and filter by technique (shape wins over tool name).
-    tag = phases.classify(tool, command or "")
-    for s in best.values():
-        s.setdefault("phase", tag["phase"])
-        s.setdefault("tactic", tag["tactic"])
-        s.setdefault("technique", tag["technique"])
-        s.setdefault("technique_name", tag["technique_name"])
     return list(best.values())
 
 
-def worst_severity(signals: List[Signal]) -> str:
-    if not signals:
+def worst_severity(findings: list[Finding]) -> str:
+    if not findings:
         return "info"
-    return max(signals, key=lambda s: SEV_RANK.get(s["severity"], 0))["severity"]
+    return max(findings, key=lambda s: SEV_RANK.get(s["severity"], 0))["severity"]

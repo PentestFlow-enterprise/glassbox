@@ -1,261 +1,299 @@
-# ◆ GlassBox
+# GlassBox
 
-**Watch the black box work.** GlassBox is a live, interpreted *attack map* for
-security tools and AI agents. It observes raw tool output, **interprets** it into
-structured intel — open ports, discovered endpoints, confirmed vulnerabilities,
-exposed secrets — and streams it to a real-time map: the target as a computer with
-its IP, each tool as an attack beam, the attack surface and findings appearing as
-they happen.
+Make AI **cyber agent** actions observable, meaningful, and auditable.
 
-When an AI agent (or a scan script) runs `nmap`, `gobuster`, `nikto`, `sqlmap`, …,
-all you normally see is a wall of text scrolling by. GlassBox turns that opaque
-stream into something you can *watch and understand* — every output read live.
+Agents that act in pentesting hand you a final report but hide the *why*. GlassBox
+sits on the agent's tool-call hook and turns every command into an enriched,
+classified, audit-logged event, then visualizes the run. A raw `nmap -sV 10.0.0.5`
+becomes **Reconnaissance → T1046 Network Service Discovery → target 10.0.0.5**, with
+the agent's stated intent, a risk score, and an auto/approved/blocked decision.
 
-![GlassBox — multi-agent reasoning, live commands, and click-to-steer](docs/live.gif)
+See [`docs/RESEARCH.md`](docs/RESEARCH.md) for the problem analysis, the solution
+landscape, and references.
 
-*Every sub-agent is its own actor; its **reasoning streams word-by-word**, the **actual commands it runs** show live, findings are interpreted as they land — and you **click an endpoint to steer it** instead of re-prompting. (Static view: [`docs/demo.png`](docs/demo.png).)*
+> ⚠️ **Authorized use only.** The default executor is **simulated** — it runs nothing.
+> The real `SubprocessExecutor` is opt-in and intended solely for authorized,
+> sandboxed penetration-testing engagements.
 
-> Core is **pure Python standard library** — no pip install needed to run the
-> server. The optional demo target needs Flask.
+## Install
 
----
+GlassBox is **pure Python standard library** — zero runtime deps beyond `python3`.
+It installs a `glassbox` command.
 
-## Why
-
-- **See the process, not a black box.** An agent's reasoning is hidden; its *actions*
-  (the commands it runs and what they return) are the ground truth. GlassBox makes
-  that ground truth legible in real time.
-- **Interpretation, not just logs.** It doesn't dump output — it tells you what the
-  output *means* ("`sqlmap` CONFIRMED SQL injection", "`/config.php.bak` leaks an API
-  key", "reflected XSS on the search parameter"), with a severity.
-- **Source-agnostic.** Anything that can make an HTTP POST can feed GlassBox: a shell
-  wrapper, a CI job, your own agent, or [PentestFlow](#integrations). GlassBox never
-  runs commands itself — it only observes.
-
-## Quick start
-
+**Debian / Ubuntu (apt) — global, for all users:**
 ```bash
-# 1) Serve the live map + ingest API (stdlib only)
-python3 -m glassbox serve                 # -> http://127.0.0.1:7000/
+curl -fsSL https://PentestFlow-enterprise.github.io/glassbox/glassbox.gpg.key \
+  | sudo gpg --dearmor -o /usr/share/keyrings/glassbox.gpg
+echo "deb [signed-by=/usr/share/keyrings/glassbox.gpg] https://PentestFlow-enterprise.github.io/glassbox stable main" \
+  | sudo tee /etc/apt/sources.list.d/glassbox.list
+sudo apt update && sudo apt install glassbox-sec
+# updates arrive with normal `apt upgrade`; uninstall: sudo apt remove glassbox-sec
+```
+The repo is published by the release pipeline (`.github/workflows/release.yml`) to GitHub
+Pages, signed; see [`docs/RELEASING.md`](docs/RELEASING.md). To build the `.deb` locally
+instead: `scripts/build.sh deb` then `sudo apt install ./dist/glassbox-sec_*.deb`.
 
-# 2) Open http://127.0.0.1:7000/ in a browser
-
-# 3) Observe some commands into a session
-SID=$(python3 -m glassbox session --target http://scanme.example --source script)
-python3 -m glassbox run --session "$SID" -- nmap -sV scanme.example
-python3 -m glassbox run --session "$SID" -- whatweb http://scanme.example
+**Standalone binary (any Linux, no package manager):**
+```bash
+scripts/build.sh zipapp
+sudo install -m755 dist/glassbox /usr/local/bin/glassbox
 ```
 
-The map auto-follows the newest session, so step 3 lights up live.
-
-### Full demo (local, self-contained)
-
+**Homebrew (macOS / Linuxbrew):**
 ```bash
-pip install flask                         # only the demo target needs this
-python3 examples/vuln_app.py              # authorized local target on :8000
-python3 -m glassbox serve                 # in another terminal
-examples/demo_scan.sh claude              # recon -> enumerate -> exploit, observed live
+brew install https://raw.githubusercontent.com/PentestFlow-enterprise/glassbox/main/Formula/glassbox-sec.rb
+```
+The release pipeline keeps the formula pinned to the latest release's binary.
+
+**pipx / pip (any OS):**
+```bash
+pipx install glassbox-sec        # or:  pip install glassbox-sec
 ```
 
-Open `http://127.0.0.1:7000/` and watch the recon → enumeration → exploitation run
-build the map in real time.
-
-## Use it with your security agent & harness
-
-Most pentesters don't write an agent from scratch — they drive one through a **harness**
-(Claude Code, Cursor, Claude Desktop) or use a security-specific agent (CAI, PentestGPT).
-All of these speak **MCP**, so the fastest way to light up the map is the optional
-**MCP shim**: add one server, and every command your agent runs is executed *and*
-interpreted onto the map — no code in the agent.
-
-### One config line (MCP shim)
-
+All give the same command:
 ```bash
-# serve the map + the /mcp endpoint; optionally bind a target and require a token
-GLASSBOX_MCP_TARGET=http://target.example python3 -m glassbox serve
+glassbox --help
+glassbox dashboard out/audit.jsonl            # live console at http://127.0.0.1:8777
+glassbox verify   out/audit.jsonl             # check the tamper-evident log
+glassbox report   out/audit.jsonl --sarif     # rebuild views + SARIF
+glassbox connect  ~/engagement                # wire a Claude Code session to mirror
 ```
 
-| Harness / agent | What it is | Add GlassBox |
-|---|---|---|
-| **Claude Code** | Anthropic's CLI agent | `claude mcp add --transport http glassbox http://127.0.0.1:7000/mcp` |
-| **Cursor** | AI editor with an agent mode | add to `~/.cursor/mcp.json`: `{"mcpServers":{"glassbox":{"url":"http://127.0.0.1:7000/mcp"}}}` |
-| **Claude Desktop** | desktop app | same `mcpServers` block in its MCP config |
-| **CAI** (Cybersecurity AI) | open-source offensive agent | `/mcp load http://127.0.0.1:7000/mcp` |
-| **PentestGPT / custom** | LLM pentest agents | call the `run_command` tool, or use the [Python client](#use-glassbox-in-your-agent) |
-| **Any MCP client** | — | point it at `http://host:7000/mcp` |
+> The `.deb` and the standalone binary are **one self-contained file** (a Python zipapp)
+> at `/usr/bin/glassbox` — no pip, no venv. `connect` auto-wires the installed
+> `glassbox hook` so a Claude Code session mirrors with no file paths to manage. The PyPI
+> distribution is **`glassbox-sec`** (the `glassbox` name was taken); the command is still
+> `glassbox`. From a source checkout, `python3 -m glassbox …` works with nothing installed.
 
-Then tell the agent to **use the `run_command` tool for every command** (and the **`think`
-tool** to narrate its reasoning, with an optional `agent` arg to tag each sub-agent). Each
-command executes and streams to the map, interpreted; each thought streams word-by-word. Set
-`GLASSBOX_MCP_TOKEN=<secret>` to require `Authorization: Bearer`.
+**True `apt install glassbox-sec` from a repo** (optional): host the `.deb` in an APT
+repository (e.g. GitHub Pages via `reprepro`/`aptly`), then users add one source line and
+`sudo apt update && sudo apt install glassbox-sec`. Ask and this repo can ship a CI
+workflow that builds the `.deb` and publishes that repo on every tag.
 
-> The shim is the **one place GlassBox executes commands** — the core server only observes.
-> Use it on a local, authorized engagement driven by your own agent.
+## Pipeline
 
-### How a pentester actually uses this
+```
+policy → recorder.submit (enrich + HITL gate) → executor → recorder.complete
+       ^                                                           |
+       +------------------------- observation ---------------------+
+```
 
-1. Start GlassBox and open the map on a second screen.
-2. In your harness (Cursor / Claude Code), add the `glassbox` MCP server (above) pointed at the target.
-3. Ask in plain language: *"Recon and find web vulns on https://target — run everything through the glassbox run_command tool."*
-4. **Watch** recon → enumeration → exploitation build on the map, with findings interpreted live (open ports, discovered endpoints, XSS/SQLi, leaked secrets) — instead of scrolling tool output.
-5. **Steer it:** click a discovered endpoint (e.g. `/admin`) to tell the agent to go deeper there — no re-prompting. (prototype: [`examples/steerable_agent.py`](examples/steerable_agent.py))
+- **Enrich** (`classifier.py`) — parse tool/target/flags, map to MITRE ATT&CK +
+  kill-chain phase (`mapping.py`), score risk.
+- **Interpret** (`interpreter.py`) — parse the command's *output* into structured
+  **findings** (open ports, discovered endpoints, confirmed vulns, exposed secrets),
+  each with a severity. So `nmap`'s wall of text becomes `22/tcp ssh · 80/tcp http`,
+  and a `sqlmap` run becomes a **critical** "SQL injection confirmed". (Ported from
+  the live-map GlassBox; phase/MITRE stay on the command, findings describe the
+  output.)
+- **Gate** (`recorder.py`) — destructive commands require human approval (HITL);
+  every state change is written to a hash-chained, append-only audit log the agent
+  cannot silently rewrite.
+- **Visualize** (`viz/`) — a colour-coded HTML timeline and a MITRE ATT&CK Navigator
+  layer JSON.
 
-## Use GlassBox in your agent
+## Quick start (zero dependencies, stdlib only)
 
-The whole contract is two steps: **open a session** for the target, then **`observe`
-each tool your agent runs**. GlassBox interprets the output and streams it to the map —
-your agent logic is untouched, and GlassBox never executes anything itself.
+```bash
+python3 examples/demo_run.py
+```
 
-### Python (bundled client, stdlib-only)
+Produces in `out/`:
+
+| File | What |
+|---|---|
+| `audit.jsonl` | hash-chained audit log — `recorder.verify_log()` confirms integrity |
+| `timeline.html` | open in a browser |
+| `navigator_layer.json` | upload at <https://mitre-attack.github.io/attack-navigator/> |
+
+Verify the audit log and rebuild the views **from the log alone** (ex-post
+reconstruction — the isolated audit record is the source of truth):
+
+```bash
+python3 -m glassbox verify out/audit.jsonl
+python3 -m glassbox report out/audit.jsonl --out out/rebuilt
+python3 -m glassbox report out/audit.jsonl --out out/rebuilt --sarif  # + findings.sarif.json
+```
+
+`--sarif` also writes a **SARIF 2.1.0** `findings.sarif.json` (each interpreted finding
+as a result: severity→level, target as the location, MITRE technique + phase as
+properties) — drop an agent run straight into Faraday / DefectDojo / any SARIF viewer.
+See [`docs/AGENTIC_PENTEST.md`](docs/AGENTIC_PENTEST.md) for the field scan and roadmap.
+
+## Live dashboard
+
+```bash
+python3 -m glassbox dashboard out/audit.jsonl --port 8777   # http://127.0.0.1:8777
+```
+
+A single-page console (stdlib `http.server`, bound to `127.0.0.1`) that polls the
+audit log every 2s and renders:
+
+- **Connect an agent** — a multi-harness setup guide (tabs for **Claude Code** hook &
+  MCP, **Cursor**, **Claude Desktop**, **CAI**, and **custom / any MCP** agent), each with
+  one-click **Copy** config, plus a live MCP-endpoint status.
+- **Connections** — one card per connected agent, showing its **source** (Claude Code vs
+  MCP), the **agent(s)** it's running (sub-agents included), the **folder** it's working
+  in (or "no working folder" for MCP/API agents), a **live/idle** indicator, and
+  command/blocked/flagged counts. Click one to **filter the console** to it.
+- **Targets** — one row per host the agent touched, each **typed** (web · IPv4 · CIDR ·
+  loopback · host), with its command count, findings + worst severity, and the phases
+  run against it, sorted critical-first. Click a target to **filter the console to that
+  target's history**. (See `docs/TARGET_MODEL.md`.)
+- **Stats** — commands, sessions, live, blocked, flagged; kill-chain phase bars; MITRE
+  techniques exercised.
+- **Command feed** — every command with phase · risk · approval · status · MITRE ·
+  target · result, the faithfulness ⚠ flag, and collapsible intent + prompt. Each
+  command's detail panel lists the **findings** interpreted from its output,
+  severity-ranked; the top bar tallies total and high/critical findings.
+
+Untrusted agent text is rendered via `textContent`, never `innerHTML`.
+
+Run the tests:
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+## Mirror a real Claude Code session (prompt + every terminal command)
+
+GlassBox ships a [Claude Code hook](https://code.claude.com/docs/en/hooks) that
+captures the **prompt you gave Claude** and **every `Bash` command it runs**, enriches
+each one, and writes them to the audit log live. Destructive commands are **blocked**
+(`permissionDecision: deny`); a misleading command description is **allowed but flagged**
+back to Claude via `additionalContext`.
+
+Register it in `.claude/settings.json` (use an absolute path to the hook):
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "matcher": "", "hooks": [
+        { "type": "command", "command": "python3",
+          "args": ["/ABS/PATH/glassbox/integrations/claude_code.py"] } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [
+        { "type": "command", "command": "python3",
+          "args": ["/ABS/PATH/glassbox/integrations/claude_code.py"] } ] }
+    ]
+  }
+}
+```
+
+The log goes to `$GLASSBOX_LOG` (if set) or `<cwd>/.glassbox/audit.jsonl`. Then:
+
+```bash
+python3 -m glassbox report .glassbox/audit.jsonl --out out/claude_report
+```
+
+The timeline shows, per command, the kill-chain phase, MITRE technique, risk,
+auto/approved/blocked decision, the command's **intent** (Claude's own description), and
+the driving **prompt** — all collapsible.
+
+## Connect any MCP harness (Cursor, CAI, Claude Desktop, …)
+
+Beyond the Claude Code hook, GlassBox ships an optional **MCP shim** so any MCP
+client can drive it with one config line. Start the dashboard with `--mcp` and it
+also answers JSON-RPC at `POST /mcp`, exposing two tools:
+
+- **`run_command`** — runs a shell command through the mirror (enrich → HITL gate →
+  audit log → findings) and returns the output; it streams onto the live cockpit.
+- **`think`** — one line of reasoning, attached to the next `run_command`.
+- **`check_steer`** — returns live operator instructions (see steering below).
+
+**Steer it, don't re-prompt it.** With `--mcp` on, the live cockpit shows a *Steer the
+agent* box — type an instruction (or click a finding to target it) and it queues for the
+agent, which picks it up via `check_steer` between steps (and `run_command` surfaces any
+pending steer in its result). `POST /api/steer {"text": "focus on /admin"}` is the raw
+endpoint.
+
+```bash
+# record-only (simulated — runs nothing; safe default)
+python3 -m glassbox dashboard out/audit.jsonl --mcp
+
+# real execution — AUTHORIZED, SANDBOXED engagements only
+GLASSBOX_MCP_TOKEN=secret python3 -m glassbox dashboard out/audit.jsonl --mcp-exec
+```
+
+| Harness | Add GlassBox |
+|---|---|
+| **Claude Code** | `claude mcp add --transport http glassbox http://127.0.0.1:8777/mcp` |
+| **Cursor** | `~/.cursor/mcp.json`: `{"mcpServers":{"glassbox":{"url":"http://127.0.0.1:8777/mcp"}}}` |
+| **CAI** | `/mcp load http://127.0.0.1:8777/mcp` |
+| **Any MCP client** | point it at `http://127.0.0.1:8777/mcp` |
+
+> ⚠️ `--mcp-exec` is the **one place GlassBox runs commands** (`shell=True`). It is
+> off by default, destructive commands are still **blocked** by the HITL gate, and it
+> is intended solely for local, authorized, sandboxed engagements. Set
+> `GLASSBOX_MCP_TOKEN` to require an `Authorization: Bearer` header.
+
+## Wiring in your own agent loop
+
+Replace the scripted policy and the simulated executor; the mirror stays the same.
 
 ```python
-from glassbox import GlassBoxClient
+from glassbox.recorder import GlassBoxRecorder, make_cli_gate
+from glassbox.loop import Action, run_agent, SubprocessExecutor
 
-gb = GlassBoxClient("http://127.0.0.1:7000")
-gb.session("http://target.example", source="my-agent")   # 1) open a session
+recorder = GlassBoxRecorder("out/audit.jsonl", approval_gate=make_cli_gate())
 
-# 2) wrap each tool your agent runs — the beam shows "running", output is interpreted on exit
-with gb.step("nmap", "nmap -sV target.example") as step:
-    step.output, step.returncode = run_my_tool("nmap -sV target.example")
+def my_policy(history):
+    # call your LLM with `history`, return Action(command=..., intent=...) or None
+    ...
 
-# ...or report a tool that already finished, in one call:
-gb.observe(tool="sqlmap", command="sqlmap -u …", output=result_text, returncode=0)
-
-# narrate reasoning — it streams onto the map word-by-word:
-gb.think("The 403 on /admin smells like a header check — trying X-Forwarded-For.")
-
-# multi-agent? tag each actor; every sub-agent gets its own node, colour and beams:
-gb.think("mapping the surface", agent="recon-agent")
-gb.observe("nmap", "nmap -sV t", out, 0, agent="recon-agent")
+run_agent(my_policy, recorder, executor=SubprocessExecutor())  # authorized/sandboxed only
 ```
 
-Runnable templates: [`examples/integrate_agent.py`](examples/integrate_agent.py) (single agent) and
-[`examples/multi_agent.py`](examples/multi_agent.py) (orchestrator + recon/exploit sub-agents, with reasoning).
-
-### Any language (raw HTTP)
-
-The client is just two POSTs — call them from any stack:
-
-```bash
-# open a session
-SID=$(curl -s localhost:7000/api/sessions \
-  -d '{"target":"http://target.example","source":"my-agent"}' | jq -r .id)
-
-# observe a tool the agent ran
-curl -s localhost:7000/api/sessions/$SID/observe -d '{
-  "tool":"nmap","command":"nmap -sV target.example",
-  "output":"8000/tcp open http Apache httpd 2.2.8","returncode":0
-}'
-```
-
-Send `{"tool":…,"command":…,"status":"running"}` first (no output) to light the beam up
-live, then a second call with the returned `step_id` + `output` to complete it.
-
-### Inside a framework (wrap the tool-execution hook)
-
-Wherever your framework surfaces "a tool is about to run / just ran", make the two
-`observe` calls. For example, a **LangChain** callback:
-
-```python
-from langchain_core.callbacks import BaseCallbackHandler
-from glassbox import GlassBoxClient
-
-class GlassBoxCallback(BaseCallbackHandler):
-    def __init__(self, target):
-        self.gb = GlassBoxClient(); self.gb.session(target, source="langchain"); self.ids = {}
-    def on_tool_start(self, serialized, input_str, *, run_id, **kw):
-        self.ids[run_id] = self.gb.start(serialized.get("name","tool"), input_str)
-    def on_tool_end(self, output, *, run_id, **kw):
-        self.gb.finish(str(output), 0, step_id=self.ids.pop(run_id, ""))
-```
-
-The same shape works for **OpenAI Agents SDK / Anthropic tool loops** (call `gb.observe`
-when you execute a `tool_use` / function call and get its result), **CrewAI**, and
-**LangGraph** (observe on each tool node). For agents that speak **MCP** or emit
-**OpenTelemetry** traces, native taps are on the [roadmap](https://github.com/PentestFlow-enterprise/glassbox/issues/11)
-so no code change will be needed.
-
-### No agent? Pipe any command
-
-```bash
-SID=$(glassbox session --target http://target.example --source script)
-glassbox run --session "$SID" -- nmap -sV target.example
-```
-
-## How it works
+## Layout
 
 ```
- source (agent / script / CI / PentestFlow)
-   │  POST /api/sessions/{id}/observe  { tool, command, output, returncode }
-   ▼
- GlassBox server ── interpreter.py ──►  signals: {type, label, severity, insight}
-   │                                    (ports, paths, tech, vulns, secrets)
-   └── SSE /stream ──►  live map (hosts as computers, tools as beams, intel feed)
+glassbox/
+  schema.py      CommandRecord (the one record that flows through everything)
+  mapping.py     tool → MITRE ATT&CK + kill-chain phase + base risk (static dict)
+  classifier.py  parse → map → score → faithfulness
+  interpreter.py command output → findings (ports/endpoints/vulns/secrets + severity)
+  faithfulness.py heuristic intent-vs-command mismatch check (Layer-2 signal only)
+  recorder.py    the hook: enrich, HITL gate, hash-chained audit log
+  loop.py        custom agent loop + Simulated/Subprocess executors
+  dashboard.py   live web dashboard: live cockpit + Trace/Plan + SSE + /mcp
+  mcp.py         MCP shim: run_command + think tools (any harness drives GlassBox)
+  __main__.py    CLI: `verify`, `report`, `dashboard` (`--mcp` / `--mcp-exec`)
+  viz/
+    timeline.py  HTML timeline (view #1) — shows prompt + intent per command
+    navigator.py ATT&CK Navigator layer (view #2)
+  integrations/
+    claude_code.py  Claude Code hook: capture prompt + every Bash command
+examples/demo_run.py · examples/live_demo.py
+tests/test_glassbox.py
+docs/RESEARCH.md · docs/UI_LIVE_REASONING.md · docs/research/
 ```
-
-- **`interpreter.py`** is the brain — pure functions mapping `(tool, command, output)`
-  to signals. It knows `whatweb`, `nmap`, `gobuster`/`ffuf`, `nikto`, `sqlmap`, plus
-  generic detectors for reflected XSS, SQL-error leaks, and exposed secrets.
-- **`store.py`** keeps sessions in memory and publishes each step to subscribers.
-- **`server.py`** is a stdlib `ThreadingHTTPServer` exposing the API, the SSE stream,
-  and the UI.
-
-## HTTP API
-
-| Method | Path | Body / result |
-|--------|------|---------------|
-| `POST` | `/api/sessions` | `{target, source?, name?}` → session |
-| `GET`  | `/api/sessions` | list of sessions |
-| `GET`  | `/api/sessions/{id}` | session with interpreted steps |
-| `POST` | `/api/sessions/{id}/observe` | `{tool, command, output?, returncode?, status?, step_id?, agent?}` |
-| `POST` | `/api/sessions/{id}/think` | `{text, agent?}` — reasoning, streamed word-by-word |
-| `GET`  | `/api/sessions/{id}/stream` | `text/event-stream` (`meta`, `step`, `thought`, `steer`) |
-| `POST` | `/api/sessions/{id}/steer` | `{action, target?, note?}` — operator → agent instruction |
-| `GET`  | `/api/sessions/{id}/steer` | agent polls; returns & clears pending instructions |
-| `GET` / `POST` | `/mcp` | optional MCP shim (JSON-RPC 2.0) exposing the `run_command` tool |
-| `GET`  | `/` | the live map |
-
-`observe` with `status: "running"` (and no output) lights the beam up; a follow-up
-`observe` with the returned `step_id` + `output` completes and interprets it. The
-`glassbox run` wrapper does both around a subprocess for you.
-
-## Extending — teach GlassBox a new tool
-
-Add a parser to `glassbox/interpreter.py` and register it:
-
-```python
-def _httpx(out: str):
-    return [_sig("tech", line, "info", f"httpx: {line}") for line in out.splitlines() if line]
-
-_TOOL_PARSERS["httpx"] = _httpx
-```
-
-## Integrations
-
-GlassBox is standalone. To wire it into another tool, have that tool POST to
-`/api/sessions/{id}/observe` as it captures command output — that's the whole contract.
-A first-class **PentestFlow** adapter (stream a PentestFlow agent run into a GlassBox
-session) is on the roadmap.
 
 ## Roadmap
 
-See the [v0.2 epic](https://github.com/PentestFlow-enterprise/glassbox/issues/11) for tracked work.
+From `docs/AGENTIC_PENTEST.md` (how agent-based pentest is done + gap analysis):
+- **Per-target coverage/resume state** — untouched / in-progress / cleared per target.
+- LLM fallback classifier for unknown commands.
+- Full cryptographic accountability: W3C DID signing + Merkle audit tree.
+- OpenTelemetry GenAI / OpenInference span ingest → feed from any instrumented agent.
 
-- **Interactive steering** — guide the agent by clicking the map ("don't prompt it — steer it"). Prototype shipped (click an endpoint → the agent focuses it); MCP-native (elicitation) next. ([#12](https://github.com/PentestFlow-enterprise/glassbox/issues/12))
-- OpenTelemetry GenAI / OpenInference span tap, and a bidirectional MCP tap ([#1](https://github.com/PentestFlow-enterprise/glassbox/issues/1), [#2](https://github.com/PentestFlow-enterprise/glassbox/issues/2)).
-- PentestFlow adapter (and a generic MCP/stdout tap).
-- Multi-host maps (network view) and host-to-host pivots.
-- MITRE ATT&CK tagging per step.
-- Intra-command streaming (interpret long scans line-by-line).
-- Export a session to JSON / SARIF.
-
-## Scope & safety
-
-GlassBox only *visualizes* — it enforces no policy and runs nothing on its own; the
-source that feeds it is responsible for authorization and scope. The bundled
-`examples/vuln_app.py` is intentionally vulnerable and binds to `127.0.0.1` only —
-never expose it.
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+Already shipped beyond the base MVP:
+- the **faithfulness check** (`faithfulness.py`) — flags when the stated `intent`
+  downplays an aggressive/destructive command or names a different target. A heuristic
+  Layer-2 signal (text vs command), **not** a claim about true internal reasoning.
+- the **output interpreter** (`interpreter.py`) — command output → findings.
+- the **live cockpit** — SSE-streamed ask → reasoning → output (`docs/UI_LIVE_REASONING.md`).
+- the **MCP shim** (`mcp.py`) — any MCP harness drives GlassBox via `POST /mcp`.
+- **click-to-steer** — the operator guides a live MCP agent from the cockpit (`check_steer`).
+- **per-target differentiation** — the Targets rail + filter (`docs/TARGET_MODEL.md`).
+- **SARIF export** — findings → Faraday/DefectDojo/SIEM (`report --sarif`).
+- the **attack-path graph** (Path view) — per-asset escalation chains, the agentic
+  hallmark of chaining findings into a path (`docs/AGENTIC_PENTEST.md`).
+- the **multi-agent actor view** (Actors view) — one swimlane per sub-agent, so you
+  watch specialized Recon / Exploit / Report agents work in parallel; click a lane to
+  filter the console to that actor.
+- the **hallucinated-finding check** — a *post-execution* honesty check (complementing
+  the pre-execution intent check): flags when the agent's **conclusion** claims a result
+  (`confirmed SQLi`, `got root`) the command's **output** doesn't back up (failed, empty,
+  or no corroborating finding/term). Heuristic Layer-2 signal, not proof.
